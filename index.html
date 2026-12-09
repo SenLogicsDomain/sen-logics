@@ -596,6 +596,18 @@ body.oscuro .comp-nuevo .ic{color:#ff8a80}
 body.oscuro .lnk{color:#ff8a80}
 .acc-ficha{justify-content:flex-start;flex-wrap:wrap;margin-top:16px}
 .cam-btn svg{width:20px;height:20px}
+/* Historial → Anular varios */
+#btnAnuVarios.act{background:var(--rojo);color:#fff;border-color:var(--rojo)}
+#anuAviso{background:var(--rojo-claro);border-color:var(--rojo2)}
+#anuAviso > svg{color:var(--rojo)}
+.tabla.multi tr[data-anusel]{cursor:pointer}
+.tabla .ck-th,.tabla .ck-td{width:44px;padding-right:0}
+.tabla .ck{width:28px;height:28px;border-radius:8px;border:2px solid var(--borde);display:grid;place-items:center;color:transparent;background:var(--surface)}
+.tabla .ck svg{width:18px;height:18px}
+.tabla tr.msel td{background:var(--rojo-claro)}
+.tabla tr.msel .ck{background:var(--rojo);border-color:var(--rojo);color:#fff}
+@media (max-width:760px){ .tabla.multi tr{grid-template-columns:34px 1fr 1fr} .tabla.multi td.ck-td{grid-row:span 9;padding-top:2px} #btnAnuVarios span{display:none}
+  .tabla tr.msel{background:var(--rojo-claro)} .tabla tr.msel td{background:transparent} }
 .scan-box .cam-scan{flex:none;height:52px;padding:0 14px;border-radius:12px}
 @media (max-width:760px){ .scan-box .cam-scan span{display:none} .scan-box .cam-scan{width:48px;padding:0;justify-content:center} }
 @media (min-width:761px){
@@ -827,8 +839,11 @@ body.oscuro .lnk{color:#ff8a80}
     <div class="filtro">
       <label class="buscador"><i data-ico="buscar"></i><input data-filtro="historial" placeholder="Filtrar por folio, fecha, variedad, operador…" autocomplete="off"></label>
       <span class="contador" id="cntHist"></span>
+      <button class="btn sec" id="btnAnuVarios"><i data-ico="check"></i><span>Anular varios</span></button>
     </div>
+    <div class="para-comp" id="anuAviso" hidden></div>
     <div id="listaHist"></div>
+    <div class="sel-barra" id="anuBarra" hidden></div>
   </section>
 
   <!-- ================= Buscar pallets ================= -->
@@ -945,6 +960,7 @@ body.oscuro .lnk{color:#ff8a80}
         <li>Al escanear se muestran la <b>variedad, calibre, calidad y cajas</b>. Si dice “sin datos”, el folio aún no está en la hoja Producción.</li>
         <li><b>Mapa de Cámaras</b>: escanee el folio en <b>FOLIO N°</b> y toque un <b>cupo libre</b>. Si el pallet no estaba en cámara, entra directo a ese cupo; si ya estaba, se ubica o se mueve ahí.</li>
         <li>Al tocar un cupo puede vincular el pallet a un <b>comprador</b> (o crear uno nuevo ahí mismo). Cada comprador tiene su <b>color</b> en el mapa; toque su nombre arriba del mapa para ver solo sus pallets.</li>
+        <li><b>Historial → Anular varios</b>: toque los movimientos que quiere anular (o filtre y use <b>Seleccionar los mostrados</b>) y luego <b>Anular</b>. Se anulan todos juntos, con un solo motivo.</li>
         <li><b>Compradores</b>: registre “Comprador 1”, “Comprador 2”, etc. Desde cada tarjeta puede <b>vincular pallets</b>, verlos en una lista o en el mapa, cambiarle el nombre o el color, o eliminarlo (sus pallets quedan sin comprador).</li>
         <li><b>Buscar pallets → Varios · pedido</b>: aparecen todos los pallets en cámara. Toque los que necesita, o escanéelos uno tras otro (también puede pegar una lista de folios). Con la selección puede <b>asignarla a un comprador</b>, verla <b>en el mapa</b> o <b>copiar la ruta de retiro</b> ordenada por cámara, calle y cupo.</li>
         <li><b>📷 Cámara</b>: lee el código de barras de la tarja con la cámara de la tablet, sin pistola. En <b>Escanear pallets</b> registra la entrada o salida igual que la pistola, una tarja tras otra hasta tocar <b>Listo</b> (cada tarja se registra una sola vez por lectura, aunque siga frente a la cámara). En <b>Buscar pallets</b> busca el folio, o en “Varios” lo agrega al pedido. La primera vez, Chrome pide permiso para usar la cámara.</li>
@@ -1020,7 +1036,7 @@ body.oscuro .lnk{color:#ff8a80}
 <!-- Modal: anular -->
 <div class="velo" id="mAnu" hidden>
   <div class="modal" role="dialog" aria-modal="true">
-    <h2>Anular movimiento</h2>
+    <h2 id="anuTit">Anular movimiento</h2>
     <p id="anuTxt"></p>
     <input id="inMotivo" maxlength="80" placeholder="Motivo (opcional)" autocomplete="off">
     <div class="acc"><button class="btn sec" data-cerrar>Volver</button><button class="btn peligro" id="btnAnuOk">Anular</button></div>
@@ -1066,7 +1082,7 @@ const S = {
   vista: 'inicio', filtros: { camara: '', hoy: '', historial: '' }, filtroCam: '', busqueda: '',
   buscarModo: cargar('buscarModo', 'uno'),
   multi: { ver: 'todos', cam: '', comp: '', q: '', paraComp: '' },
-  nuevoId: null, firma: '', anularId: null, demoOff: false,
+  nuevoId: null, firma: '', anularId: null, anularIds: null, anuMulti: false, anuSel: new Set(), demoOff: false,
   api: cargar('api', { url: '', clave: '', demo: false }),     // conexión de la app instalable
   pref: cargar('pref', { pistola: true, pantalla: true }),     // preferencias táctiles de este equipo
   instalar: null,
@@ -1649,13 +1665,17 @@ function tablaMov(filas, opts) {
   opts = opts || {};
   if (!filas.length) return vacioHtml(opts.vacioT || 'Sin movimientos', opts.vacioS || 'Escanee una tarja para comenzar.');
   const vis = filas.slice(0, opts.max || MAX_FILAS);
-  let h = '<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Folio</th><th>Variedad</th><th class="m2">Calibre</th><th class="m1">Calidad</th><th>Cajas</th>' +
+  const multi = opts.multi;                       // Set de ids marcados (Historial → Anular varios)
+  let h = '<div class="tabla-wrap"><table class="tabla' + (multi ? ' multi' : '') + '"><thead><tr>' + (multi ? '<th class="ck-th"></th>' : '') + '<th>Folio</th><th>Variedad</th><th class="m2">Calibre</th><th class="m1">Calidad</th><th>Cajas</th>' +
           (opts.fecha ? '<th>Fecha</th>' : '') + '<th>Hora</th><th>Cámara</th><th>Movimiento</th><th class="m1">Operador</th><th>Estado</th><th></th></tr></thead><tbody>';
   vis.forEach(r0 => {
     const r = conDatos(r0);
     const cls = (r.estado === 'PENDIENTE' ? 'pend ' : '') + (r.estado === 'ANULADO' ? 'anu ' : '') +
-                (r.id === S.nuevoId ? 'nuevo ' : '') + (r.movimiento === SALIDA ? 'es-salida' : '');
-    h += '<tr class="' + cls + '" data-id="' + esc(r.id) + '">' +
+                (r.id === S.nuevoId ? 'nuevo ' : '') + (r.movimiento === SALIDA ? 'es-salida ' : '') +
+                (multi && multi.has(r.id) ? 'msel' : '');
+    const marcable = multi && r.estado !== 'ANULADO';
+    h += '<tr class="' + cls + '" data-id="' + esc(r.id) + '"' + (marcable ? ' data-anusel' : '') + '>' +
+      (multi ? '<td class="ck-td">' + (marcable ? '<span class="ck">' + ico('check') + '</span>' : '') + '</td>' : '') +
       '<td data-l="Folio" class="folio">' + esc(r.pallet) + '</td>' +
       celdaVariedad(r) +
       '<td data-l="Calibre" class="m2">' + esc(r.calibre || '') + '</td>' +
@@ -1667,7 +1687,7 @@ function tablaMov(filas, opts) {
       '<td data-l="Movimiento">' + chipMov(r.movimiento) + '</td>' +
       '<td data-l="Operador" class="m1">' + esc(r.operador) + (r.origen === 'Sin conexión' ? ' <span title="Escaneado sin conexión">📴</span>' : '') + '</td>' +
       '<td data-l="Estado" class="c-est">' + chipEstado(r.estado) + '</td>' +
-      '<td class="acc-td">' + (r.estado === 'ANULADO' ? '' : '<button class="x" data-anular title="Anular movimiento">' + ico('x') + '</button>') + '</td></tr>';
+      '<td class="acc-td">' + (r.estado === 'ANULADO' || multi ? '' : '<button class="x" data-anular title="Anular movimiento">' + ico('x') + '</button>') + '</td></tr>';
   });
   h += '</tbody></table>' + (filas.length > vis.length ? '<div class="mas">Mostrando ' + vis.length + ' de ' + filas.length + '. Use el filtro o abra la planilla para ver todo.</div>' : '') + '</div>';
   return h;
@@ -1761,18 +1781,51 @@ function renderLista(v, todos) {
       tablaMov(todos.filter(r => r.estado === 'PENDIENTE'), { fecha: true, vacioT: 'No hay lecturas pendientes', vacioS: 'Todo está guardado en la planilla.' });
     return;
   }
-  const filas = todos.map(conDatos).filter(r => {
-    if (v === 'hoy' && !esHoy(r.ts)) return false;
-    return coincide(S.filtros[v], [r.pallet, r.operador, r.camara, r.movimiento, r.variedad, r.calibre, r.calidad, r.especie, fFecha(r.ts)]);
-  });
+  const filas = filasLista(v, todos);
   if (v === 'hoy') {
     const ok = filas.filter(r => r.estado !== 'ANULADO');
     $('cntHoy').textContent = ok.filter(r => r.movimiento === INGRESO).length + ' entradas · ' + ok.filter(r => r.movimiento === SALIDA).length + ' salidas';
     $('listaHoy').innerHTML = tablaMov(filas, { vacioT: S.filtros.hoy ? 'Sin resultados' : 'Aún no hay movimientos hoy' });
   } else {
     $('cntHist').textContent = filas.length + ' movimiento(s)';
-    $('listaHist').innerHTML = tablaMov(filas, { fecha: true, vacioT: 'Sin resultados' });
+    $('listaHist').innerHTML = tablaMov(filas, { fecha: true, vacioT: 'Sin resultados', multi: S.anuMulti ? S.anuSel : null });
+    renderAnuBarra();
   }
+}
+function filasLista(v, todos) {
+  return todos.map(conDatos).filter(r => {
+    if (v === 'hoy' && !esHoy(r.ts)) return false;
+    return coincide(S.filtros[v], [r.pallet, r.operador, r.camara, r.movimiento, r.variedad, r.calibre, r.calidad, r.especie, fFecha(r.ts)]);
+  });
+}
+
+/* ---------- Historial → Anular varios ---------- */
+function marcablesVisibles() {
+  return filasLista('historial', lista()).slice(0, MAX_FILAS).filter(r => r.estado !== 'ANULADO').map(r => r.id);
+}
+function renderAnuBarra() {
+  const on = S.anuMulti;
+  $('btnAnuVarios').classList.toggle('act', on);
+  $('btnAnuVarios').querySelector('span').textContent = on ? 'Terminar selección' : 'Anular varios';
+  $('anuAviso').hidden = !on; $('anuBarra').hidden = !on;
+  if (!on) return;
+  const vivos = new Set(lista().filter(r => r.estado !== 'ANULADO').map(r => r.id));
+  S.anuSel.forEach(id => { if (!vivos.has(id)) S.anuSel.delete(id); });
+  const n = S.anuSel.size, vis = marcablesVisibles();
+  const todos = vis.length > 0 && vis.every(id => S.anuSel.has(id));
+  $('anuAviso').innerHTML = ico('check') + '<span>Toque los movimientos que quiere anular. Puede filtrar (por ejemplo, por folio o fecha) y luego tocar <b>Seleccionar los mostrados</b>.</span>';
+  $('anuBarra').innerHTML = '<div class="sb-info">' + (n ? '<b>' + n + '</b> movimiento(s) seleccionado(s)' : '<span class="muted">Ningún movimiento seleccionado</span>') + '</div>' +
+    '<div class="sb-acc">' +
+    '<button class="btn peligro" data-anuacc="anular"' + (n ? '' : ' disabled') + '>' + ico('x') + 'Anular ' + (n || '') + '</button>' +
+    '<button class="btn sec" data-anuacc="' + (todos ? 'quitar' : 'todos') + '"' + (vis.length ? '' : ' disabled') + '>' + ico('check') + (todos ? 'Quitar los mostrados' : 'Seleccionar los mostrados') + '</button>' +
+    '<button class="btn sec" data-anuacc="salir">Cancelar</button></div>';
+}
+function accionAnu(a) {
+  if (a === 'anular') { abrirAnularVarios(Array.from(S.anuSel)); return; }
+  if (a === 'todos') marcablesVisibles().forEach(id => S.anuSel.add(id));
+  else if (a === 'quitar') marcablesVisibles().forEach(id => S.anuSel.delete(id));
+  else if (a === 'salir') { S.anuMulti = false; S.anuSel.clear(); }
+  render();
 }
 
 function renderAjustes() {
@@ -1824,7 +1877,8 @@ function render() {
     case 'ajustes': renderAjustes(); break;
     case 'conexion': renderConexion(); break;
   }
-  document.body.classList.toggle('con-barra', S.vista === 'buscar' && S.buscarModo === 'varios');
+  if (S.vista !== 'historial' && S.anuMulti) { S.anuMulti = false; S.anuSel.clear(); }
+  document.body.classList.toggle('con-barra', (S.vista === 'buscar' && S.buscarModo === 'varios') || (S.vista === 'historial' && S.anuMulti));
   S.nuevoId = null;
   S.firma = firma();
   actualizarConn();
@@ -2076,7 +2130,9 @@ function guardarOperador() {
 function abrirAnular(id) {
   const r = lista().find(x => x.id === id);
   if (!r) return;
-  S.anularId = id;
+  S.anularId = id; S.anularIds = null;
+  $('anuTit').textContent = 'Anular movimiento';
+  $('btnAnuOk').textContent = 'Anular';
   let efecto;
   if (r.estado === 'PENDIENTE') efecto = 'Aún no se ha subido: se eliminará de este equipo.';
   else if (r.movimiento === SALIDA) efecto = 'El pallet <b>volverá a figurar en ' + esc(r.camara) + '</b>.';
@@ -2088,7 +2144,66 @@ function abrirAnular(id) {
   $('mAnu').hidden = false;
   setTimeout(() => $('inMotivo').focus(), 30);
 }
+function abrirAnularVarios(ids) {
+  const regs = lista().filter(r => ids.indexOf(r.id) >= 0 && r.estado !== 'ANULADO');
+  if (!regs.length) return;
+  S.anularIds = regs.map(r => r.id); S.anularId = null;
+  const pend = regs.filter(r => r.estado === 'PENDIENTE');
+  const ing = regs.filter(r => r.estado !== 'PENDIENTE' && r.movimiento === INGRESO);
+  const sal = regs.filter(r => r.estado !== 'PENDIENTE' && r.movimiento === SALIDA);
+  const folios = regs.map(r => r.pallet);
+  $('anuTit').textContent = 'Anular ' + regs.length + ' movimientos';
+  $('anuTxt').innerHTML = 'Folios: <b>' + folios.slice(0, 30).map(esc).join(', ') + (folios.length > 30 ? '… (+' + (folios.length - 30) + ')' : '') + '</b><br>' +
+    (ing.length ? '• ' + ing.length + ' ingreso(s): esos pallets <b>dejarán de figurar en cámara</b>.<br>' : '') +
+    (sal.length ? '• ' + sal.length + ' salida(s): esos pallets <b>volverán a figurar en su cámara</b>.<br>' : '') +
+    (pend.length ? '• ' + pend.length + ' lectura(s) aún sin subir: se eliminarán de este equipo.<br>' : '') +
+    (ing.length + sal.length ? 'En la planilla quedan marcados como ANULADO.' : '');
+  $('btnAnuOk').textContent = 'Anular ' + regs.length;
+  $('inMotivo').value = '';
+  $('mAnu').hidden = false;
+  setTimeout(() => $('inMotivo').focus(), 30);
+}
+async function confirmarAnularVarios() {
+  const ids = S.anularIds.slice(), motivo = $('inMotivo').value.trim();
+  const locales = ids.filter(id => S.cola.some(x => x.id === id));
+  const remotos = ids.filter(id => locales.indexOf(id) < 0);
+  if (locales.length) { S.cola = S.cola.filter(x => locales.indexOf(x.id) < 0); guardarCola(); }
+  const btn = $('btnAnuOk'), txt = btn.textContent;
+  let hechos = [], faltan = [], stock = null, falla = '';
+  if (remotos.length) {
+    btn.disabled = true; btn.textContent = 'Anulando…';
+    try {
+      try {
+        const r = await llamar('apiAnularLote', remotos, S.operador, motivo);
+        hechos = r.anulados || []; faltan = r.noEncontrados || []; stock = r.stock;
+      } catch (e) {
+        if (!/desconocida|not a function/i.test((e && e.message) || '')) throw e;
+        // Planilla con un Code.gs anterior: se anulan uno por uno
+        for (const id of remotos) {
+          try { const r = await llamar('apiAnular', id, S.operador, motivo); hechos.push(id); if (r && r.stock) stock = r.stock; }
+          catch (e2) { if (e2 && e2.servidor) faltan.push(id); else { falla = (e2 && e2.message) || 'sin conexión'; break; } }
+        }
+      }
+    } catch (e) { falla = (e && e.message) || 'sin conexión. Intente con wifi.'; }
+    finally { btn.disabled = false; btn.textContent = txt; }
+  }
+  hechos.forEach(id => { const x = S.servidor.find(z => z.id === id); if (x) x.estado = 'ANULADO'; });
+  if (hechos.length) guardarK('cache', S.servidor);
+  if (Array.isArray(stock)) { S.stock = stock; guardarK('stock', S.stock); }
+  ids.forEach(id => { if (locales.indexOf(id) >= 0 || hechos.indexOf(id) >= 0 || faltan.indexOf(id) >= 0) S.anuSel.delete(id); });
+  const n = locales.length + hechos.length;
+  if (falla && !n) { toast('No se pudo anular: ' + falla, 'err'); return; }
+  cerrarModales();
+  if (!S.anuSel.size) S.anuMulti = false;
+  render();
+  const quedan = remotos.length - hechos.length - faltan.length;
+  toast((n ? '✓ ' + n + ' movimiento(s) anulado(s)' : 'Nada que anular') +
+        (faltan.length ? ' · ' + faltan.length + ' no se encontraron en la planilla' : '') +
+        (falla && quedan ? ' · ' + quedan + ' quedaron sin anular (' + falla + '): siguen seleccionados' : ''),
+        falla || faltan.length ? 'warn' : 'ok');
+}
 async function confirmarAnular() {
+  if (S.anularIds) { await confirmarAnularVarios(); return; }
   const id = S.anularId; if (!id) return;
   if (S.cola.some(x => x.id === id)) {
     S.cola = S.cola.filter(x => x.id !== id); guardarCola();
@@ -2109,7 +2224,7 @@ function cerrarModales() {
   if (!S.operador && !$('mOp').hidden) return; // el nombre es obligatorio
   if (!$('mCam').hidden) cerrarCamara();
   ['mOp', 'mAnu', 'mCupo', 'mComp'].forEach(id => { $(id).hidden = true; });
-  S.anularId = null;
+  S.anularId = null; S.anularIds = null;
   setTimeout(() => { enfocar(); enfocarMapa(); }, 0);
 }
 function abrirPlanilla() {
@@ -2165,6 +2280,11 @@ function enlazar() {
     if (cam) { S.camara = cam.getAttribute('data-cam'); guardarK('camara', S.camara); render(); toast('Ingresando a ' + S.camara, 'ok'); setTimeout(enfocar, 0); return; }
     const fc = e.target.closest('[data-filtrocam]');
     if (fc) { const c = fc.getAttribute('data-filtrocam'); S.filtroCam = S.filtroCam === c ? '' : c; render(); return; }
+    if (e.target.closest('#btnAnuVarios')) { S.anuMulti = !S.anuMulti; if (!S.anuMulti) S.anuSel.clear(); render(); return; }
+    const as = e.target.closest('tr[data-anusel]');
+    if (as && S.anuMulti) { const id = as.getAttribute('data-id'); if (S.anuSel.has(id)) S.anuSel.delete(id); else S.anuSel.add(id); render(); return; }
+    const aa = e.target.closest('[data-anuacc]');
+    if (aa) { accionAnu(aa.getAttribute('data-anuacc')); return; }
     const an = e.target.closest('[data-anular]');
     if (an) { const tr = an.closest('tr[data-id]'); if (tr) abrirAnular(tr.getAttribute('data-id')); return; }
     const ac = e.target.closest('[data-accion]');
@@ -3556,6 +3676,11 @@ const Demo = (function () {
       });
       escribir(d);
       return { aceptados: ac, rechazados: rech, compradores: comps(), stock: d.stock, horaServidor: Date.now() };
+    },
+    apiAnularLote(ids, op) {
+      const an = [], nf = [];
+      ids.forEach(id => { const r = d.rows.find(x => x.id === id); if (!r) { nf.push(id); return; } r.estado = 'ANULADO'; r.obs = 'Anulado por ' + op; an.push(id); });
+      rehacerStock(d); escribir(d); return { anulados: an, noEncontrados: nf, stock: d.stock };
     },
     apiAnular(id, op) { const r = d.rows.find(x => x.id === id); if (!r) throw new Error('No encontrado'); r.estado = 'ANULADO'; r.obs = 'Anulado por ' + op; rehacerStock(d); escribir(d); return { ok: true, stock: d.stock }; }
   };
