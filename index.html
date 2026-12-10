@@ -596,6 +596,22 @@ body.oscuro .comp-nuevo .ic{color:#ff8a80}
 body.oscuro .lnk{color:#ff8a80}
 .acc-ficha{justify-content:flex-start;flex-wrap:wrap;margin-top:16px}
 .cam-btn svg{width:20px;height:20px}
+/* PDF de la orden de retiro */
+.opcs-pdf{display:grid;gap:8px;margin-bottom:14px}
+.opc-pdf{display:flex;align-items:center;gap:12px;border:1.5px solid var(--borde);border-radius:12px;padding:10px 14px;cursor:pointer;background:var(--surface)}
+.opc-pdf input{width:22px;height:22px;accent-color:var(--rojo);flex:none}
+.opc-pdf span{display:flex;flex-direction:column}
+.opc-pdf small{color:var(--txt2);font-size:13px}
+.opc-pdf:has(input:checked){border-color:var(--rojo);background:var(--rojo-claro)}
+.opc-pdf:has(input:disabled){opacity:.45}
+.modal-comp .campo-c{display:block;margin-top:10px}
+.pdf-listo{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--verde-claro,#e8f5e9);border:1.5px solid #66bb6a}
+.pdf-listo svg{width:26px;height:26px;color:#2e7d32;flex:none}
+.pdf-listo span{display:flex;flex-direction:column;min-width:0}
+.pdf-listo b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-listo small{color:var(--txt2)}
+.pdf-acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pdf-acc .btn{flex:1 1 140px;justify-content:center}
 /* Historial → Anular varios */
 #btnAnuVarios.act{background:var(--rojo);color:#fff;border-color:var(--rojo)}
 #anuAviso{background:var(--rojo-claro);border-color:var(--rojo2)}
@@ -963,6 +979,7 @@ body.oscuro .lnk{color:#ff8a80}
         <li><b>Historial → Anular varios</b>: toque los movimientos que quiere anular (o filtre y use <b>Seleccionar los mostrados</b>) y luego <b>Anular</b>. Se anulan todos juntos, con un solo motivo.</li>
         <li><b>Compradores</b>: registre “Comprador 1”, “Comprador 2”, etc. Desde cada tarjeta puede <b>vincular pallets</b>, verlos en una lista o en el mapa, cambiarle el nombre o el color, o eliminarlo (sus pallets quedan sin comprador).</li>
         <li><b>Buscar pallets → Varios · pedido</b>: aparecen todos los pallets en cámara. Toque los que necesita, o escanéelos uno tras otro (también puede pegar una lista de folios). Con la selección puede <b>asignarla a un comprador</b>, verla <b>en el mapa</b> o <b>copiar la ruta de retiro</b> ordenada por cámara, calle y cupo.</li>
+        <li><b>PDF de la orden de retiro</b> (Buscar pallets → Varios → <b>PDF</b>): elija el pedido seleccionado, los pallets mostrados o todo el inventario. Sale agrupado por cámara en orden calle → cupo, con casilla para que el gruero marque cada pallet y espacio para firmas. Se puede <b>ver, descargar y enviar/imprimir</b> (en Android, “Enviar” abre WhatsApp, correo o Imprimir).</li>
         <li><b>📷 Cámara</b>: lee el código de barras de la tarja con la cámara de la tablet, sin pistola. En <b>Escanear pallets</b> registra la entrada o salida igual que la pistola, una tarja tras otra hasta tocar <b>Listo</b> (cada tarja se registra una sola vez por lectura, aunque siga frente a la cámara). En <b>Buscar pallets</b> busca el folio, o en “Varios” lo agrega al pedido. La primera vez, Chrome pide permiso para usar la cámara.</li>
         <li>Cuando un pallet <b>sale</b> de la cámara, su cupo queda <b>libre</b> automáticamente.</li>
         <li>En la tablet: toque las opciones con el dedo; deslice desde el borde izquierdo para abrir el menú y use el botón <b>atrás</b> para volver al inicio. Con la pistola conectada, el teclado en pantalla no se abre; toque <b>⌨</b> para escribir un folio a mano.</li>
@@ -971,7 +988,7 @@ body.oscuro .lnk{color:#ff8a80}
         <li><b>Sin wifi</b> se puede seguir escaneando. Las lecturas quedan en <b>Pendientes</b> y se suben solas al volver la conexión. No cierre la app sin wifi.</li>
         <li>Para corregir un error, use la <b>✕</b> en la fila. Si anula una salida, el pallet vuelve a su cámara.</li>
       </ol>
-      <p class="credito">Lector de códigos de respaldo: ZXing (licencia Apache 2.0).</p>
+      <p class="credito">Lector de códigos de respaldo: ZXing (licencia Apache 2.0). PDF: jsPDF y jsPDF-AutoTable (licencia MIT).</p>
     </div>
   </section>
 </main>
@@ -1243,6 +1260,7 @@ function llamar(fn) {
     const run = google.script.run
       .withSuccessHandler(function (r) { if (listo) return; listo = true; clearTimeout(t); res(r); })
       .withFailureHandler(function (e) { if (listo) return; listo = true; clearTimeout(t); rej(e); });
+    if (typeof run[fn] !== 'function') { listo = true; clearTimeout(t); rej(new Error('Acción desconocida: ' + fn + ' (falta en Código.gs)')); return; }
     run[fn].apply(run, args);
   });
 }
@@ -3122,6 +3140,7 @@ function renderSelBarra(st, cm) {
         : '<button class="btn pri" data-selacc="comprador"' + dis + '>' + ico('usuarios') + 'Asignar comprador</button>') +
     '<button class="btn sec" data-selacc="mapa"' + dis + '>' + ico('mapa') + 'Ver en el mapa</button>' +
     '<button class="btn sec" data-selacc="copiar"' + dis + '>' + ico('copiar') + 'Copiar ruta</button>' +
+    '<button class="btn sec" data-pdfabrir' + (st.size ? '' : ' disabled') + '>' + ico('descargar') + 'PDF</button>' +
     '<button class="btn sec" data-selacc="limpiar"' + (S.sel.length ? '' : ' disabled') + '>' + ico('x') + 'Limpiar</button></div>';
 }
 
@@ -3549,6 +3568,257 @@ function enlazarCamara() {
   });
   $('camLinterna').addEventListener('click', alternarLinterna);
 }
+
+/* =====================================================================
+ *  PDF: ORDEN DE RETIRO / INVENTARIO (Buscar pallets → Varios)
+ *  Se arma en el equipo con jsPDF (vendor/, disponible sin wifi).
+ *  Pensado para el gruero: agrupado por cámara y en orden de retiro
+ *  (calle → cupo), con casilla para marcar cada pallet y firmas.
+ * ===================================================================== */
+const PDF_CDN = ['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js',
+                 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js'];
+const PDFS = { blob: null, url: '', nombre: '' };
+
+function cargarScript(src) {
+  return new Promise((ok, mal) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = false;
+    s.onload = ok; s.onerror = () => { s.remove(); mal(new Error('No se pudo cargar ' + src)); };
+    document.head.appendChild(s);
+  });
+}
+async function cargarLibsPDF() {
+  const listo = () => window.jspdf && window.jspdf.jsPDF && typeof window.jspdf.jsPDF.API.autoTable === 'function';
+  if (listo()) return;
+  const locales = ['vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js'];
+  if (!HAY_GAS && location.protocol !== 'file:') {
+    try { for (const s of locales) await cargarScript(s); if (listo()) return; } catch (e) { /* se intenta con internet */ }
+  }
+  for (const s of PDF_CDN) { if (s.indexOf('autotable') < 0 && window.jspdf) continue; await cargarScript(s); }
+  if (!listo()) throw new Error('No se pudo preparar el PDF');
+}
+
+/** Pallets según el alcance elegido: 'sel' (pedido), 'filtro' (lo mostrado) o 'todo' (inventario). */
+function palletsPDF(alcance) {
+  const st = stockMap(), cm = compradoresMap();
+  let l;
+  if (alcance === 'sel') l = S.sel.map(f => st.get(f)).filter(Boolean).map(conDatos);
+  else if (alcance === 'filtro') l = filasMulti(st, cm);
+  else l = Array.from(st.values()).map(conDatos);
+  return l.sort(ordenRuta);
+}
+
+/* ---------- Ventana ---------- */
+function abrirVentanaPDF() {
+  const nSel = palletsPDF('sel').length, nFil = palletsPDF('filtro').length, nTodo = palletsPDF('todo').length;
+  if (!nTodo) { toast('No hay pallets en cámara.', 'warn'); return; }
+  const alc = nSel ? 'sel' : 'filtro';
+  S.mk = { modo: 'pdf', alcance: alc };
+  const op = (v, t, n) => '<label class="opc-pdf"><input type="radio" name="pdfAlc" value="' + v + '"' + (v === alc ? ' checked' : '') + (n ? '' : ' disabled') + '>' +
+    '<span><b>' + t + '</b><small>' + nPallets(n) + '</small></span></label>';
+  // Título sugerido: el comprador, si todo el pedido es de uno solo
+  const cm = compradoresMap();
+  const comps = new Set(palletsPDF(alc).map(s => nombreComp(s, cm) || '-'));
+  const sug = comps.size === 1 && !comps.has('-') ? 'Pedido ' + Array.from(comps)[0] : '';
+  $('mkSub').textContent = 'Buscar pallets';
+  $('mkTit').textContent = 'Orden de retiro en PDF';
+  $('mkCuerpo').innerHTML =
+    '<p class="lbl-sec">¿Qué pallets incluir?</p><div class="opcs-pdf">' +
+      op('sel', 'Pedido seleccionado', nSel) +
+      op('filtro', 'Los pallets mostrados (con los filtros actuales)', nFil) +
+      op('todo', 'Todo el inventario en cámara', nTodo) + '</div>' +
+    '<label class="campo-c">Título<input id="pdfTit" maxlength="60" placeholder="Orden de retiro" value="' + esc(sug) + '" autocomplete="off"></label>' +
+    '<label class="campo-c">Gruero que retira (opcional)<input id="pdfGruero" maxlength="40" placeholder="Nombre del gruero" autocomplete="off"></label>' +
+    '<label class="campo-c">Nota (opcional)<input id="pdfNota" maxlength="140" placeholder="Ej.: cargar en camión patente AB-1234, andén 2" autocomplete="off"></label>' +
+    '<div id="pdfListo"></div>';
+  $('mkAcc').innerHTML = '<span class="flex"></span><button class="btn sec" data-cerrar>Cerrar</button>' +
+    '<button class="btn pri" data-pdfgen>' + ico('descargar') + 'Generar PDF</button>';
+  $('mComp').hidden = false;
+}
+
+async function generarPDF() {
+  const alc = (document.querySelector('input[name="pdfAlc"]:checked') || {}).value || 'todo';
+  const lista = palletsPDF(alc);
+  if (!lista.length) { toast('No hay pallets para ese PDF.', 'warn'); return; }
+  const btn = document.querySelector('[data-pdfgen]');
+  btn.disabled = true; btn.innerHTML = 'Preparando…';
+  try {
+    await cargarLibsPDF();
+    const doc = armarPDF(lista, {
+      titulo: $('pdfTit').value.trim() || (alc === 'todo' ? 'Inventario en cámara' : 'Orden de retiro'),
+      gruero: $('pdfGruero').value.trim(), nota: $('pdfNota').value.trim(), alcance: alc
+    });
+    if (PDFS.url) URL.revokeObjectURL(PDFS.url);
+    PDFS.blob = doc.output('blob');
+    PDFS.url = URL.createObjectURL(PDFS.blob);
+    PDFS.nombre = doc.__nombre;
+    const movil = /Android|iPhone|iPad/i.test(navigator.userAgent);
+    $('pdfListo').innerHTML = '<div class="pdf-listo">' + ico('check') + '<span><b>' + esc(PDFS.nombre) + '</b><small>' + nPallets(lista.length) +
+      ' · ' + doc.getNumberOfPages() + ' página(s)</small></span></div>' +
+      '<div class="pdf-acc">' +
+      '<button class="btn sec" data-pdfacc="ver">' + ico('buscar') + 'Ver</button>' +
+      '<button class="btn sec" data-pdfacc="bajar">' + ico('descargar') + 'Descargar</button>' +
+      (navigator.share ? '<button class="btn pri" data-pdfacc="enviar">' + ico('copiar') + 'Enviar / Imprimir</button>' : '') +
+      (!movil ? '<button class="btn sec" data-pdfacc="imprimir">' + ico('lista') + 'Imprimir</button>' : '') + '</div>';
+    btn.innerHTML = ico('descargar') + 'Generar de nuevo';
+  } catch (e) {
+    toast('No se pudo generar el PDF: ' + ((e && e.message) || e) + (navigator.onLine ? '' : ' (ábralo una vez con internet)'), 'err');
+    btn.innerHTML = ico('descargar') + 'Generar PDF';
+  } finally { btn.disabled = false; }
+}
+
+/** Arma el documento. Carta horizontal, agrupado por cámara en orden de retiro. */
+function armarPDF(lista, o) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+  const ROJO = [198, 40, 40], GRIS = [95, 99, 104], BORDE = [210, 210, 210];
+  const cm = compradoresMap();
+  const t = ahora();
+  const nOrden = 'OR-' + fFecha(t).split('-').reverse().join('') + '-' + fHora(t).slice(0, 5).replace(':', '');
+  let cajas = 0; const cams = {}, comps = new Set();
+  lista.forEach(s => { cajas += numCajas(s); cams[s.camara] = (cams[s.camara] || 0) + 1; comps.add(nombreComp(s, cm) || 'Sin comprador'); });
+  const compTxt = comps.size === 1 ? Array.from(comps)[0] : comps.size + ' compradores';
+
+  // ---- Encabezado
+  function encabezado() {
+    doc.setFillColor.apply(doc, ROJO); doc.rect(0, 0, W, 3, 'F');
+    try { doc.addImage(LOGO, 'JPEG', M, 7, 16, 16); } catch (e) { /* sin logo */ }
+    doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'bold'); doc.setFontSize(17);
+    doc.text(o.titulo, M + 20, 13.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor.apply(doc, GRIS);
+    doc.text('Sen Logics · Thomsen Chile S.A. · Control de Cámaras de Frío', M + 20, 19.5);
+    doc.setFontSize(9.5); doc.setTextColor(30, 30, 30);
+    const der = ['N° ' + nOrden, 'Emitido ' + fFecha(t) + ' ' + fHora(t).slice(0, 5) + (S.operador ? ' por ' + S.operador : '')];
+    doc.setFont('helvetica', 'bold'); doc.text(der[0], W - M, 12, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.text(der[1], W - M, 17.5, { align: 'right' });
+    if (o.gruero) doc.text('Gruero: ' + o.gruero, W - M, 23, { align: 'right' });
+    doc.setDrawColor.apply(doc, BORDE); doc.line(M, 27, W - M, 27);
+  }
+  encabezado();
+
+  // ---- Resumen
+  let y = 31;
+  const cajasRes = [['Pallets', String(lista.length)], ['Cajas', cajas.toLocaleString('es-CL')],
+    ['Cámaras', Object.keys(cams).sort((a, b) => ordenCamara(a) - ordenCamara(b)).map(k => k + ' (' + cams[k] + ')').join(', ')], ['Comprador', compTxt]];
+  const anchos = [28, 32, 120, W - 2 * M - 28 - 32 - 120 - 9];
+  let x = M;
+  cajasRes.forEach((c, i) => {
+    doc.setFillColor(247, 247, 247); doc.setDrawColor.apply(doc, BORDE); doc.roundedRect(x, y, anchos[i], 13, 2, 2, 'FD');
+    doc.setFontSize(7.5); doc.setTextColor.apply(doc, GRIS); doc.setFont('helvetica', 'bold'); doc.text(c[0].toUpperCase(), x + 3, y + 4.6);
+    doc.setFontSize(i < 2 ? 13 : 10); doc.setTextColor(30, 30, 30);
+    doc.text(doc.splitTextToSize(c[1], anchos[i] - 6)[0], x + 3, y + 10.5);
+    x += anchos[i] + 3;
+  });
+  y += 17;
+  if (o.nota) {
+    doc.setFontSize(9.5); doc.setFont('helvetica', 'bold'); doc.text('Nota:', M, y + 3.5);
+    doc.setFont('helvetica', 'normal'); const ln = doc.splitTextToSize(o.nota, W - 2 * M - 12); doc.text(ln, M + 11, y + 3.5); y += 4.5 * ln.length + 2;
+  }
+
+  // ---- Tablas por cámara
+  const grupos = [];
+  lista.forEach(s => { const g = grupos[grupos.length - 1]; if (g && g.camara === s.camara) g.l.push(s); else grupos.push({ camara: s.camara, l: [s] }); });
+  let nro = 0;
+  grupos.forEach(g => {
+    let cg = 0; g.l.forEach(s => { cg += numCajas(s); });
+    if (y > H - 45) { doc.addPage(); encabezado(); y = 31; }
+    const franja = (yy, cont) => {
+      doc.setFillColor.apply(doc, ROJO); doc.roundedRect(M, yy, W - 2 * M, 7.5, 1.5, 1.5, 'F');
+      doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
+      doc.text(g.camara.toUpperCase() + (cont ? ' (continuación)' : ''), M + 3, yy + 5.2);
+      doc.setFont('helvetica', 'normal'); doc.text(nPallets(g.l.length) + ' · ' + cg.toLocaleString('es-CL') + ' cajas', W - M - 3, yy + 5.2, { align: 'right' });
+    };
+    franja(y, false);
+    y += 8.5;
+    doc.autoTable({
+      startY: y, margin: { left: M, right: M, top: 40, bottom: 22 },   // top: deja lugar para la franja en hojas de continuación
+      didDrawPage: d => { if (d.pageNumber > 1) franja(31, true); },
+      head: [['', 'N°', 'Calle', 'Cupo', 'Folio', 'Variedad', 'Calibre', 'Embalaje', 'Calidad', 'Cajas', 'Comprador', 'Observación']],
+      body: g.l.map(s => {
+        nro++;
+        return ['', nro, tieneUbic(s) ? s.calle : '—', tieneUbic(s) ? String(s.cupo).padStart(2, '0') : '—', s.pallet,
+          s.variedad || '', s.calibre || '', s.embalaje || '', s.calidad || '', s.cajas === undefined ? '' : s.cajas, nombreComp(s, cm) || '', ''];
+      }),
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.2, lineColor: BORDE, lineWidth: 0.2, textColor: [30, 30, 30], valign: 'middle' },
+      headStyles: { fillColor: [240, 240, 240], textColor: GRIS, fontStyle: 'bold', fontSize: 8 },
+      columnStyles: {
+        0: { cellWidth: 9 }, 1: { cellWidth: 9, halign: 'right', textColor: GRIS },
+        2: { cellWidth: 13, halign: 'center', fontStyle: 'bold', fontSize: 11 }, 3: { cellWidth: 13, halign: 'center', fontStyle: 'bold', fontSize: 11 },
+        4: { cellWidth: 24, font: 'courier', fontStyle: 'bold', fontSize: 11 },
+        9: { cellWidth: 14, halign: 'right' }, 11: { cellWidth: 45 }
+      },
+      alternateRowStyles: { fillColor: [252, 252, 252] },
+      didDrawCell: d => {   // casilla para que el gruero marque cada pallet retirado
+        if (d.section === 'body' && d.column.index === 0) {
+          doc.setDrawColor(90, 90, 90); doc.setLineWidth(0.35);
+          doc.rect(d.cell.x + (d.cell.width - 4.6) / 2, d.cell.y + (d.cell.height - 4.6) / 2, 4.6, 4.6);
+        }
+      }
+    });
+    y = doc.lastAutoTable.finalY + 6;
+  });
+
+  // ---- Firmas
+  if (y > H - 40) { doc.addPage(); encabezado(); y = 34; }
+  doc.setFontSize(9); doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'normal');
+  doc.text('Total: ' + nPallets(lista.length) + ' · ' + cajas.toLocaleString('es-CL') + ' cajas.  Marque la casilla de cada pallet al retirarlo.', M, y + 2);
+  const fy = y + 20, fw = (W - 2 * M - 20) / 3;
+  [['Gruero' + (o.gruero ? ': ' + o.gruero : ''), 'Firma'], ['Hora de inicio / término', ''], ['Revisó (supervisor)', 'Firma']].forEach((f, i) => {
+    const fx = M + i * (fw + 10);
+    doc.setDrawColor(120, 120, 120); doc.line(fx, fy, fx + fw, fy);
+    doc.setFontSize(8.5); doc.setTextColor.apply(doc, GRIS); doc.text(f[0] + (f[1] ? ' · ' + f[1] : ''), fx, fy + 4.5);
+  });
+
+  // ---- Pie de página en todas las hojas (y encabezado en las que creó la tabla)
+  const total = doc.getNumberOfPages();
+  for (let p = 1; p <= total; p++) {
+    doc.setPage(p);
+    if (p > 1) { doc.setFillColor(255, 255, 255); doc.rect(0, 0, W, 28, 'F'); encabezado(); }
+    doc.setFontSize(8); doc.setTextColor.apply(doc, GRIS); doc.setFont('helvetica', 'normal');
+    doc.text(nOrden + ' · ' + o.titulo, M, H - 8);
+    doc.text('Página ' + p + ' de ' + total, W - M, H - 8, { align: 'right' });
+  }
+  doc.setProperties({ title: o.titulo + ' ' + nOrden, subject: 'Orden de retiro de pallets', creator: 'Sen Logics' });
+  doc.__nombre = (o.alcance === 'todo' ? 'Inventario_' : 'Orden_retiro_') + fFecha(t).split('-').reverse().join('-') + '_' + fHora(t).slice(0, 5).replace(':', '') + '.pdf';
+  return doc;
+}
+
+/* ---------- Ver, descargar, enviar, imprimir ---------- */
+function abrirEnlace(url, nombre) {
+  const a = document.createElement('a');
+  a.href = url; if (nombre) a.download = nombre; else a.target = '_blank';
+  a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+}
+async function accionPDF(a) {
+  if (!PDFS.blob) return;
+  if (a === 'ver') abrirEnlace(PDFS.url);
+  else if (a === 'bajar') { abrirEnlace(PDFS.url, PDFS.nombre); toast('✓ PDF descargado: ' + PDFS.nombre, 'ok'); }
+  else if (a === 'enviar') {
+    const f = new File([PDFS.blob], PDFS.nombre, { type: 'application/pdf' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: PDFS.nombre });
+      else { abrirEnlace(PDFS.url, PDFS.nombre); toast('Este equipo no permite enviar archivos: se descargó el PDF.', 'warn'); }
+    } catch (e) { if (!e || e.name !== 'AbortError') toast('No se pudo enviar: ' + ((e && e.message) || e), 'err'); }
+  } else if (a === 'imprimir') {
+    let fr = document.getElementById('pdfImprimir');
+    if (fr) fr.remove();
+    fr = document.createElement('iframe');
+    fr.id = 'pdfImprimir'; fr.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+    fr.onload = () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { abrirEnlace(PDFS.url); } };
+    fr.src = PDFS.url; document.body.appendChild(fr);
+  }
+}
+
+function enlazarPDF() {
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-pdfabrir]')) { abrirVentanaPDF(); return; }
+    if (e.target.closest('[data-pdfgen]')) { generarPDF(); return; }
+    const a = e.target.closest('[data-pdfacc]');
+    if (a) accionPDF(a.getAttribute('data-pdfacc'));
+  });
+}
 const Demo = (function () {
   const K = 'tarjas.demo5.servidor';
   const VARS = [['Manzana', 'Granny Smith'], ['Manzana', 'Gala'], ['Manzana', 'Fuji'], ['Manzana', 'Pink Lady'], ['Pera', 'Packham'], ['Pera', 'Abate Fetel']];
@@ -3720,6 +3990,7 @@ function iniciar() {
   enlazarMapa();
   enlazarComp();
   enlazarCamara();
+  enlazarPDF();
   enlazarTablet();
   aplicarPistolaTodo();
   irA(modo() === 'sinconfig' ? 'conexion' : 'inicio');
