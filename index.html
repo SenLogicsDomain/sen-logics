@@ -605,6 +605,8 @@ body.oscuro .lnk{color:#ff8a80}
 .opc-pdf:has(input:checked){border-color:var(--rojo);background:var(--rojo-claro)}
 .opc-pdf:has(input:disabled){opacity:.45}
 .modal-comp .campo-c{display:block;margin-top:10px}
+.modal-comp .campo-c select{display:block;width:100%;margin-top:6px;font:inherit;font-size:17px;padding:12px 14px;border:1.5px solid var(--borde);border-radius:12px;background:var(--surface2);color:var(--txt)}
+@media (max-width:760px){ #btnInforme span{display:none} }
 .pdf-listo{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border-radius:12px;background:var(--verde-claro,#e8f5e9);border:1.5px solid #66bb6a}
 .pdf-listo svg{width:26px;height:26px;color:#2e7d32;flex:none}
 .pdf-listo span{display:flex;flex-direction:column;min-width:0}
@@ -855,6 +857,7 @@ body.oscuro .lnk{color:#ff8a80}
     <div class="filtro">
       <label class="buscador"><i data-ico="buscar"></i><input data-filtro="historial" placeholder="Filtrar por folio, fecha, variedad, operador…" autocomplete="off"></label>
       <span class="contador" id="cntHist"></span>
+      <button class="btn sec" id="btnInforme" title="Informe anual en PDF"><i data-ico="descargar"></i><span>Informe anual PDF</span></button>
       <button class="btn sec" id="btnAnuVarios"><i data-ico="check"></i><span>Anular varios</span></button>
     </div>
     <div class="para-comp" id="anuAviso" hidden></div>
@@ -976,6 +979,7 @@ body.oscuro .lnk{color:#ff8a80}
         <li>Al escanear se muestran la <b>variedad, calibre, calidad y cajas</b>. Si dice “sin datos”, el folio aún no está en la hoja Producción.</li>
         <li><b>Mapa de Cámaras</b>: escanee el folio en <b>FOLIO N°</b> y toque un <b>cupo libre</b>. Si el pallet no estaba en cámara, entra directo a ese cupo; si ya estaba, se ubica o se mueve ahí.</li>
         <li>Al tocar un cupo puede vincular el pallet a un <b>comprador</b> (o crear uno nuevo ahí mismo). Cada comprador tiene su <b>color</b> en el mapa; toque su nombre arriba del mapa para ver solo sus pallets.</li>
+        <li><b>Historial → Informe anual PDF</b>: todos los movimientos del año elegido, incluidos los anulados, separados por mes con su total, el total anual de pallets en movimiento y gráficos de la actividad anual, mensual y diaria de cada cámara. Necesita conexión con la planilla para traer el año completo.</li>
         <li><b>Historial → Anular varios</b>: toque los movimientos que quiere anular (o filtre y use <b>Seleccionar los mostrados</b>) y luego <b>Anular</b>. Se anulan todos juntos, con un solo motivo.</li>
         <li><b>Compradores</b>: registre “Comprador 1”, “Comprador 2”, etc. Desde cada tarjeta puede <b>vincular pallets</b>, verlos en una lista o en el mapa, cambiarle el nombre o el color, o eliminarlo (sus pallets quedan sin comprador).</li>
         <li><b>Buscar pallets → Varios · pedido</b>: aparecen todos los pallets en cámara. Toque los que necesita, o escanéelos uno tras otro (también puede pegar una lista de folios). Con la selección puede <b>asignarla a un comprador</b>, verla <b>en el mapa</b> o <b>copiar la ruta de retiro</b> ordenada por cámara, calle y cupo.</li>
@@ -3819,6 +3823,369 @@ function enlazarPDF() {
     if (a) accionPDF(a.getAttribute('data-pdfacc'));
   });
 }
+
+/* =====================================================================
+ *  INFORME ANUAL EN PDF (Historial)
+ *  Todos los movimientos del año, incluidos los anulados, separados por
+ *  mes con su total, total anual y gráficos de actividad por cámara.
+ * ===================================================================== */
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const COL_CAM = ['#c62828', '#1565c0', '#2e7d32', '#6a1b9a', '#e65100', '#00838f', '#6d4c41', '#455a64'];
+const COL_ING = '#2e7d32', COL_SAL = '#e65100', COL_ANU = '#9e9e9e';
+
+function anioDe(ts) { return Number(partes(fmtF, ts).year); }
+function mesDe(ts) { return Number(partes(fmtF, ts).month) - 1; }
+function diaDe(ts) { return Number(partes(fmtF, ts).day); }
+function rgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+
+/* ---------- Ventana ---------- */
+function abrirInforme() {
+  const hoy = anioDe(ahora());
+  const anios = new Set([hoy, hoy - 1].concat(S.aniosHist || []));
+  lista().forEach(r => { if (r.ts) anios.add(anioDe(r.ts)); });
+  const ops = Array.from(anios).sort((a, b) => b - a);
+  S.mk = { modo: 'informe' };
+  $('mkSub').textContent = 'Historial';
+  $('mkTit').textContent = 'Informe anual en PDF';
+  $('mkCuerpo').innerHTML =
+    '<p class="muted" style="margin:0 0 12px">Todos los movimientos del año, <b>incluidos los anulados</b>, separados por mes con su total, el total anual y gráficos de la actividad de cada cámara.</p>' +
+    '<label class="campo-c">Año<select id="infAnio">' + ops.map(a => '<option' + (a === hoy ? ' selected' : '') + '>' + a + '</option>').join('') + '</select></label>' +
+    '<label class="opc-pdf" style="margin-top:12px"><input type="checkbox" id="infDetalle" checked><span><b>Incluir el detalle de cada movimiento</b>' +
+    '<small>Sin el detalle sale solo el resumen y los gráficos (2–3 páginas)</small></span></label>' +
+    '<div id="infEstado" class="muted" style="margin-top:10px"></div><div id="pdfListo"></div>';
+  $('mkAcc').innerHTML = '<span class="flex"></span><button class="btn sec" data-cerrar>Cerrar</button>' +
+    '<button class="btn pri" data-infgen>' + ico('descargar') + 'Generar informe</button>';
+  $('mComp').hidden = false;
+}
+
+/** Movimientos del año: desde la planilla; si no se puede, con lo guardado en este equipo. */
+async function datosAnio(anio) {
+  try {
+    const r = await llamar('apiHistorialAnio', anio);
+    S.aniosHist = r.anios || [];
+    const c = CAMPOS;
+    return { completo: true, regs: (r.filas || []).map(f => {
+      const o = { ts: f[0], pallet: f[1], camara: f[2], movimiento: f[3] === 'S' ? SALIDA : INGRESO, operador: f[4], estado: f[5] };
+      c.forEach((k, i) => { if (f[6 + i] !== '' && f[6 + i] !== undefined) o[k] = f[6 + i]; });
+      return o;
+    }).concat(S.cola.filter(r => anioDe(r.ts) === anio)) };   // lo escaneado sin wifi también cuenta
+  } catch (e) {
+    const viejo = /desconocida|not a function/i.test((e && e.message) || '');
+    return { completo: false, motivo: viejo ? 'la planilla no tiene la versión nueva de Code.gs' : 'sin conexión con la planilla',
+             regs: lista().filter(r => r.ts && anioDe(r.ts) === anio) };
+  }
+}
+
+async function generarInforme() {
+  const anio = Number($('infAnio').value), detalle = $('infDetalle').checked;
+  const btn = document.querySelector('[data-infgen]'), est = $('infEstado');
+  btn.disabled = true; btn.innerHTML = 'Preparando…'; $('pdfListo').innerHTML = '';
+  try {
+    est.textContent = 'Consultando los movimientos de ' + anio + ' en la planilla…';
+    const [d] = await Promise.all([datosAnio(anio), cargarLibsPDF()]);
+    if (!d.regs.length) { est.textContent = ''; toast('No hay movimientos registrados en ' + anio + '.', 'warn'); return; }
+    est.textContent = 'Armando el PDF con ' + d.regs.length.toLocaleString('es-CL') + ' movimientos…';
+    await new Promise(r => setTimeout(r, 30));          // deja que se vea el aviso
+    const doc = armarInforme(d.regs.map(conDatos), anio, { detalle: detalle, completo: d.completo, motivo: d.motivo });
+    if (PDFS.url) URL.revokeObjectURL(PDFS.url);
+    PDFS.blob = doc.output('blob'); PDFS.url = URL.createObjectURL(PDFS.blob); PDFS.nombre = doc.__nombre;
+    est.innerHTML = d.completo ? '' : '<span class="sd">⚠ Informe parcial: ' + esc(d.motivo) + '. Solo incluye los últimos movimientos guardados en este equipo.</span>';
+    const movil = /Android|iPhone|iPad/i.test(navigator.userAgent);
+    $('pdfListo').innerHTML = '<div class="pdf-listo">' + ico('check') + '<span><b>' + esc(PDFS.nombre) + '</b><small>' +
+      d.regs.length.toLocaleString('es-CL') + ' movimientos · ' + doc.getNumberOfPages() + ' página(s)</small></span></div>' +
+      '<div class="pdf-acc"><button class="btn sec" data-pdfacc="ver">' + ico('buscar') + 'Ver</button>' +
+      '<button class="btn sec" data-pdfacc="bajar">' + ico('descargar') + 'Descargar</button>' +
+      (navigator.share ? '<button class="btn pri" data-pdfacc="enviar">' + ico('copiar') + 'Enviar / Imprimir</button>' : '') +
+      (!movil ? '<button class="btn sec" data-pdfacc="imprimir">' + ico('lista') + 'Imprimir</button>' : '') + '</div>';
+  } catch (e) {
+    est.textContent = '';
+    toast('No se pudo generar el informe: ' + ((e && e.message) || e), 'err');
+  } finally { btn.disabled = false; btn.innerHTML = ico('descargar') + 'Generar informe'; }
+}
+
+/* ---------- Cálculos ---------- */
+function estadisticas(regs, anio) {
+  const cams = (S.config.camaras || []).slice();
+  regs.forEach(r => { if (r.camara && cams.indexOf(r.camara) < 0) cams.push(r.camara); });
+  const nuevo = () => ({ ing: 0, sal: 0, anu: 0, cajI: 0, cajS: 0, cam: {}, dias: {} });
+  const T = nuevo(), M = MESES.map(nuevo), pallets = new Set();
+  regs.forEach(r => {
+    const m = M[mesDe(r.ts)], d = diaDe(r.ts);
+    [T, m].forEach(g => {
+      if (r.estado === 'ANULADO') { g.anu++; return; }
+      const c = g.cam[r.camara] || (g.cam[r.camara] = { ing: 0, sal: 0 });
+      if (r.movimiento === SALIDA) { g.sal++; g.cajS += numCajas(r); c.sal++; } else { g.ing++; g.cajI += numCajas(r); c.ing++; }
+    });
+    if (r.estado !== 'ANULADO') {
+      pallets.add(clave(r.pallet));
+      const dd = m.dias[d] || (m.dias[d] = {}); dd[r.camara] = (dd[r.camara] || 0) + 1;
+    }
+  });
+  return { cams: cams, T: T, M: M, pallets: pallets.size, anio: anio };
+}
+const validos = g => g.ing + g.sal;
+const movCam = (g, c) => (g.cam[c] ? g.cam[c].ing + g.cam[c].sal : 0);
+
+/* ---------- Gráficos dibujados en el PDF ---------- */
+function maxBonito(v) {
+  if (v <= 5) return 5;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+}
+function marcoGrafico(doc, x, y, w, h, titulo, max) {
+  doc.setDrawColor(225, 225, 225); doc.setFillColor(255, 255, 255); doc.roundedRect(x, y, w, h, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(40, 40, 40); doc.text(titulo, x + 4, y + 6);
+  const a = { x: x + 14, y: y + 12, w: w - 20, h: h - 24 };          // área de dibujo
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(120, 120, 120);
+  for (let i = 0; i <= 4; i++) {
+    const yy = a.y + a.h - a.h * i / 4;
+    doc.setDrawColor(i ? 235 : 180, i ? 235 : 180, i ? 235 : 180); doc.setLineWidth(i ? 0.2 : 0.35); doc.line(a.x, yy, a.x + a.w, yy);
+    doc.text(String(Math.round(max * i / 4)), a.x - 2, yy + 1, { align: 'right' });
+  }
+  return a;
+}
+function leyenda(doc, x, y, items) {
+  doc.setFontSize(7.5); doc.setFont('helvetica', 'normal');
+  items.forEach(it => {
+    doc.setFillColor.apply(doc, rgb(it[1])); doc.rect(x, y - 2.4, 3, 3, 'F');
+    doc.setTextColor(60, 60, 60); doc.text(it[0], x + 4.2, y); x += 7 + doc.getTextWidth(it[0]);
+  });
+}
+/** Barras agrupadas: categorías × series. */
+function graficoBarras(doc, x, y, w, h, titulo, cats, series, apiladas) {
+  let max = 1;
+  cats.forEach((c, i) => {
+    if (apiladas) max = Math.max(max, series.reduce((t, s) => t + s.v[i], 0));
+    else series.forEach(s => { max = Math.max(max, s.v[i]); });
+  });
+  max = maxBonito(max);
+  const a = marcoGrafico(doc, x, y, w, h, titulo, max);
+  const gw = a.w / cats.length;
+  const bw = apiladas ? Math.min(gw * 0.7, 9) : Math.min((gw * 0.78) / series.length, 7);
+  cats.forEach((c, i) => {
+    const gx = a.x + gw * i + (gw - (apiladas ? bw : bw * series.length)) / 2;
+    let base = a.y + a.h;
+    series.forEach((s, k) => {
+      const v = s.v[i]; if (!v) return;
+      const bh = a.h * v / max;
+      doc.setFillColor.apply(doc, rgb(s.c));
+      if (apiladas) { doc.rect(gx, base - bh, bw, bh, 'F'); base -= bh; }
+      else doc.rect(gx + bw * k, a.y + a.h - bh, bw, bh, 'F');
+    });
+    doc.setFontSize(cats.length > 15 ? 5.5 : 7); doc.setTextColor(90, 90, 90);
+    if (cats.length <= 15 || (i + 1) % 2 === 1) doc.text(String(c), a.x + gw * i + gw / 2, a.y + a.h + 4, { align: 'center' });
+  });
+  leyenda(doc, x + 4, y + h - 2.5, series.map(s => [s.n, s.c]));
+}
+/** Líneas (ingresos vs salidas por mes). */
+function graficoLineas(doc, x, y, w, h, titulo, cats, series) {
+  let max = 1; series.forEach(s => s.v.forEach(v => { max = Math.max(max, v); }));
+  max = maxBonito(max);
+  const a = marcoGrafico(doc, x, y, w, h, titulo, max);
+  const px = i => a.x + a.w * (i + 0.5) / cats.length, py = v => a.y + a.h - a.h * v / max;
+  series.forEach(s => {
+    doc.setDrawColor.apply(doc, rgb(s.c)); doc.setLineWidth(0.7);
+    for (let i = 1; i < cats.length; i++) doc.line(px(i - 1), py(s.v[i - 1]), px(i), py(s.v[i]));
+    doc.setFillColor.apply(doc, rgb(s.c));
+    s.v.forEach((v, i) => doc.circle(px(i), py(v), 0.9, 'F'));
+  });
+  doc.setLineWidth(0.2); doc.setFontSize(7); doc.setTextColor(90, 90, 90);
+  cats.forEach((c, i) => doc.text(c, px(i), a.y + a.h + 4, { align: 'center' }));
+  leyenda(doc, x + 4, y + h - 2.5, series.map(s => [s.n, s.c]));
+}
+/** Barras horizontales por cámara: ingresos y salidas del año. */
+function graficoCamaras(doc, x, y, w, h, titulo, E) {
+  doc.setDrawColor(225, 225, 225); doc.setFillColor(255, 255, 255); doc.roundedRect(x, y, w, h, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(40, 40, 40); doc.text(titulo, x + 4, y + 6);
+  let max = 1; E.cams.forEach(c => { const g = E.T.cam[c] || { ing: 0, sal: 0 }; max = Math.max(max, g.ing, g.sal); });
+  max = maxBonito(max);
+  const lx = x + 26, aw = w - 26 - 18, fila = Math.min(14, (h - 16) / Math.max(1, E.cams.length));
+  E.cams.forEach((c, i) => {
+    const g = E.T.cam[c] || { ing: 0, sal: 0 }, yy = y + 11 + fila * i;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(40, 40, 40); doc.text(c, x + 4, yy + fila / 2 + 1);
+    [[g.ing, COL_ING], [g.sal, COL_SAL]].forEach((b, k) => {
+      const bw = aw * b[0] / max, by = yy + 1 + k * (fila / 2 - 0.8);
+      doc.setFillColor.apply(doc, rgb(b[1])); doc.rect(lx, by, Math.max(bw, 0.3), fila / 2 - 1.6, 'F');
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(60, 60, 60);
+      doc.text(b[0].toLocaleString('es-CL'), lx + bw + 1.5, by + fila / 4);
+    });
+  });
+  leyenda(doc, x + 4, y + h - 2.5, [['Ingresos', COL_ING], ['Salidas', COL_SAL]]);
+}
+
+/* ---------- Documento ---------- */
+function armarInforme(regs, anio, o) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 12;
+  const ROJO = [198, 40, 40], GRIS = [95, 99, 104], BORDE = [210, 210, 210];
+  regs = regs.filter(r => r.ts).sort((a, b) => a.ts - b.ts);
+  const E = estadisticas(regs, anio), t = ahora();
+  const colCam = {}; E.cams.forEach((c, i) => { colCam[c] = COL_CAM[i % COL_CAM.length]; });
+  const titulo = 'Informe anual de movimientos ' + anio;
+
+  function encabezado() {
+    doc.setFillColor.apply(doc, ROJO); doc.rect(0, 0, W, 3, 'F');
+    try { doc.addImage(LOGO, 'JPEG', M, 7, 16, 16); } catch (e) { /* sin logo */ }
+    doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text(titulo, M + 20, 13.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor.apply(doc, GRIS);
+    doc.text('Sen Logics · Thomsen Chile S.A. · Control de Cámaras de Frío', M + 20, 19.5);
+    doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'bold'); doc.text('Año ' + anio, W - M, 12, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.text('Emitido ' + fFecha(t) + ' ' + fHora(t).slice(0, 5) + (S.operador ? ' por ' + S.operador : ''), W - M, 17.5, { align: 'right' });
+    if (!o.completo) { doc.setTextColor(183, 28, 28); doc.text('Informe parcial (' + o.motivo + ')', W - M, 23, { align: 'right' }); }
+    doc.setDrawColor.apply(doc, BORDE); doc.line(M, 27, W - M, 27);
+  }
+  function franja(yy, txt, der) {
+    doc.setFillColor.apply(doc, ROJO); doc.roundedRect(M, yy, W - 2 * M, 7.5, 1.5, 1.5, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text(txt, M + 3, yy + 5.2);
+    doc.setFont('helvetica', 'normal'); if (der) doc.text(der, W - M - 3, yy + 5.2, { align: 'right' });
+  }
+  function tarjetas(yy, items) {
+    const w = (W - 2 * M - 3 * (items.length - 1)) / items.length;
+    items.forEach((c, i) => {
+      const x = M + i * (w + 3);
+      doc.setFillColor(247, 247, 247); doc.setDrawColor.apply(doc, BORDE); doc.roundedRect(x, yy, w, 15, 2, 2, 'FD');
+      doc.setFontSize(7.5); doc.setTextColor.apply(doc, GRIS); doc.setFont('helvetica', 'bold'); doc.text(c[0].toUpperCase(), x + 3, yy + 4.8);
+      doc.setFontSize(14); doc.setTextColor.apply(doc, c[2] ? rgb(c[2]) : [30, 30, 30]); doc.text(c[1], x + 3, yy + 12);
+    });
+  }
+  const n = v => v.toLocaleString('es-CL');
+  const C3 = MESES.map(m => m.slice(0, 3));
+
+  // ===== Página 1: resumen y gráficos anuales =====
+  encabezado();
+  tarjetas(31, [['Movimientos válidos', n(validos(E.T)), '#c62828'], ['Ingresos', n(E.T.ing), COL_ING], ['Salidas', n(E.T.sal), COL_SAL],
+                ['Anulados', n(E.T.anu), '#757575'], ['Pallets distintos', n(E.pallets)], ['Cajas ingresadas', n(E.T.cajI)]]);
+  graficoBarras(doc, M, 50, W - 2 * M, 78, 'Actividad mensual por cámara (movimientos válidos)', C3,
+    E.cams.map(c => ({ n: c, c: colCam[c], v: E.M.map(m => movCam(m, c)) })), false);
+  const half = (W - 2 * M - 4) / 2;
+  graficoCamaras(doc, M, 132, half, 66, 'Actividad anual por cámara', E);
+  graficoLineas(doc, M + half + 4, 132, half, 66, 'Ingresos y salidas por mes', C3,
+    [{ n: 'Ingresos', c: COL_ING, v: E.M.map(m => m.ing) }, { n: 'Salidas', c: COL_SAL, v: E.M.map(m => m.sal) }]);
+
+  // ===== Página 2: resumen mensual =====
+  doc.addPage(); encabezado();
+  franja(31, 'RESUMEN POR MES ' + anio, n(validos(E.T)) + ' movimientos válidos · ' + n(E.T.anu) + ' anulados');
+  const filaMes = (nom, g) => [nom, n(g.ing), n(g.sal), n(validos(g)), n(g.anu), n(g.cajI), n(g.cajS)].concat(E.cams.map(c => n(movCam(g, c))));
+  doc.autoTable({
+    startY: 40, margin: { left: M, right: M, top: 31, bottom: 18 },
+    head: [['Mes', 'Ingresos', 'Salidas', 'Válidos', 'Anulados', 'Cajas ingr.', 'Cajas sal.'].concat(E.cams)],
+    body: MESES.map((m, i) => filaMes(m, E.M[i])),
+    foot: [filaMes('TOTAL ' + anio, E.T)],
+    theme: 'grid', showFoot: 'lastPage',
+    styles: { font: 'helvetica', fontSize: 10, cellPadding: 2.4, lineColor: BORDE, lineWidth: 0.2, textColor: [30, 30, 30], halign: 'right' },
+    headStyles: { fillColor: [240, 240, 240], textColor: GRIS, fontStyle: 'bold', fontSize: 8.5, halign: 'right' },
+    footStyles: { fillColor: [253, 236, 234], textColor: [30, 30, 30], fontStyle: 'bold', halign: 'right' },
+    columnStyles: { 0: { halign: 'left', fontStyle: 'bold', cellWidth: 34 }, 3: { fontStyle: 'bold' } },
+    didParseCell: d => { if (d.section === 'head' && d.column.index === 0) d.cell.styles.halign = 'left'; if (d.section === 'foot' && d.column.index === 0) d.cell.styles.halign = 'left'; }
+  });
+  let y = doc.lastAutoTable.finalY + 6;
+  doc.setFontSize(8.5); doc.setTextColor.apply(doc, GRIS); doc.setFont('helvetica', 'normal');
+  doc.text('Válidos = ingresos + salidas no anulados. Los anulados se informan aparte y no suman a los totales.', M, y);
+
+  // ===== Un capítulo por mes =====
+  E.M.forEach((g, i) => {
+    if (!validos(g) && !g.anu) return;
+    doc.addPage(); encabezado();
+    franja(31, MESES[i].toUpperCase() + ' ' + anio, n(validos(g)) + ' válidos · ' + n(g.ing) + ' ingresos · ' + n(g.sal) + ' salidas · ' + n(g.anu) + ' anulados');
+    const dias = new Date(anio, i + 1, 0).getDate(), cats = [];
+    for (let d = 1; d <= dias; d++) cats.push(d);
+    graficoBarras(doc, M, 41, W - 2 * M, 52, 'Actividad diaria por cámara · ' + MESES[i], cats,
+      E.cams.map(c => ({ n: c, c: colCam[c], v: cats.map(d => (g.dias[d] && g.dias[d][c]) || 0) })), true);
+    y = 97;
+    if (o.detalle) {
+      const delMes = regs.filter(r => mesDe(r.ts) === i);
+      const sub = n(validos(g)) + ' válidos · ' + n(g.ing) + ' ingresos · ' + n(g.sal) + ' salidas · ' + n(g.anu) + ' anulados';
+      doc.autoTable({
+        startY: y, margin: { left: M, right: M, top: 40, bottom: 18 },
+        didDrawPage: d => { if (d.pageNumber > 1) franja(31, MESES[i].toUpperCase() + ' ' + anio + ' (continuación)', sub); },
+        head: [['Fecha', 'Hora', 'Folio', 'Cámara', 'Movimiento', 'Variedad', 'Calibre', 'Embalaje', 'Cajas', 'Operador', 'Estado']],
+        body: delMes.map(r => [fFecha(r.ts), fHora(r.ts).slice(0, 5), r.pallet, r.camara, r.movimiento, r.variedad || '', r.calibre || '', r.embalaje || '',
+          r.cajas === undefined ? '' : r.cajas, r.operador || '', r.estado === 'ANULADO' ? 'ANULADO' : r.estado === 'PENDIENTE' ? 'Por subir' : 'OK']),
+        foot: [['Total ' + MESES[i].toLowerCase(), '', n(delMes.length) + ' reg.', '', n(g.ing) + ' I · ' + n(g.sal) + ' S', '', '', '',
+          n(g.cajI + g.cajS), '', n(g.anu) + ' anul.']],
+        theme: 'grid', showFoot: 'lastPage',
+        styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.15, lineColor: BORDE, lineWidth: 0.2, textColor: [30, 30, 30] },
+        headStyles: { fillColor: [240, 240, 240], textColor: GRIS, fontStyle: 'bold', fontSize: 7.5 },
+        footStyles: { fillColor: [253, 236, 234], textColor: [30, 30, 30], fontStyle: 'bold' },
+        columnStyles: { 2: { font: 'courier', fontStyle: 'bold' }, 8: { halign: 'right' } },
+        didParseCell: d => {
+          if (d.section !== 'body') return;
+          const r = delMes[d.row.index];
+          if (r.estado === 'ANULADO') { d.cell.styles.textColor = [158, 158, 158]; d.cell.styles.fontStyle = d.column.index === 10 ? 'bold' : 'normal'; }
+          else if (d.column.index === 4) d.cell.styles.textColor = rgb(r.movimiento === SALIDA ? COL_SAL : COL_ING);
+        },
+        didDrawCell: d => {   // anulados tachados
+          if (d.section === 'body' && delMes[d.row.index].estado === 'ANULADO' && d.column.index === 2) {
+            doc.setDrawColor(158, 158, 158); doc.setLineWidth(0.25);
+            doc.line(d.cell.x + 1.6, d.cell.y + d.cell.height / 2, d.cell.x + d.cell.width - 1.6, d.cell.y + d.cell.height / 2);
+          }
+        }
+      });
+    } else {
+      doc.autoTable({
+        startY: y, margin: { left: M, right: M, top: 31, bottom: 18 },
+        head: [['Cámara', 'Ingresos', 'Salidas', 'Total válidos']],
+        body: E.cams.map(c => { const x = g.cam[c] || { ing: 0, sal: 0 }; return [c, n(x.ing), n(x.sal), n(x.ing + x.sal)]; }),
+        foot: [['Total ' + MESES[i].toLowerCase(), n(g.ing), n(g.sal), n(validos(g))]],
+        theme: 'grid', showFoot: 'lastPage', styles: { fontSize: 10, cellPadding: 2.4, lineColor: BORDE, lineWidth: 0.2, halign: 'right' },
+        headStyles: { fillColor: [240, 240, 240], textColor: GRIS, fontStyle: 'bold' }, footStyles: { fillColor: [253, 236, 234], textColor: [30, 30, 30], fontStyle: 'bold' },
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } }
+      });
+    }
+  });
+
+  // ===== Cierre: total anual =====
+  doc.addPage(); encabezado();
+  franja(31, 'TOTAL DEL AÑO ' + anio);
+  doc.setFillColor(253, 236, 234); doc.setDrawColor.apply(doc, ROJO); doc.roundedRect(M, 43, W - 2 * M, 30, 3, 3, 'FD');
+  doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'normal'); doc.setFontSize(11);
+  doc.text('Total de pallets en movimiento durante ' + anio, M + 6, 52);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(28); doc.setTextColor.apply(doc, ROJO);
+  doc.text(n(validos(E.T)) + ' movimientos', M + 6, 66);
+  doc.setFontSize(10.5); doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'normal');
+  doc.text([n(E.T.ing) + ' ingresos · ' + n(E.T.sal) + ' salidas', n(E.pallets) + ' pallets distintos', n(E.T.anu) + ' movimientos anulados (no suman)'],
+    W - M - 6, 54, { align: 'right' });
+  doc.autoTable({
+    startY: 80, margin: { left: M, right: M, top: 31, bottom: 18 },
+    head: [['Cámara', 'Ingresos', 'Salidas', 'Total válidos', '% del año', 'Mes de mayor actividad']],
+    body: E.cams.map(c => {
+      const x = E.T.cam[c] || { ing: 0, sal: 0 }, tot = x.ing + x.sal;
+      let mm = -1, mv = 0; E.M.forEach((g, i) => { const v = movCam(g, c); if (v > mv) { mv = v; mm = i; } });
+      return [c, n(x.ing), n(x.sal), n(tot), validos(E.T) ? (tot * 100 / validos(E.T)).toFixed(1) + '%' : '—', mm >= 0 ? MESES[mm] + ' (' + n(mv) + ')' : '—'];
+    }),
+    foot: [['TOTAL', n(E.T.ing), n(E.T.sal), n(validos(E.T)), validos(E.T) ? '100%' : '—', '']],
+    theme: 'grid', showFoot: 'lastPage', styles: { fontSize: 10.5, cellPadding: 2.6, lineColor: BORDE, lineWidth: 0.2, halign: 'right', textColor: [30, 30, 30] },
+    headStyles: { fillColor: [240, 240, 240], textColor: GRIS, fontStyle: 'bold', fontSize: 8.5 },
+    footStyles: { fillColor: [253, 236, 234], textColor: [30, 30, 30], fontStyle: 'bold' },
+    columnStyles: { 0: { halign: 'left', fontStyle: 'bold' }, 5: { halign: 'left' } },
+    didParseCell: d => {
+      if (d.column.index === 0 && d.section === 'body') d.cell.styles.textColor = rgb(colCam[E.cams[d.row.index]]);
+      if ((d.section === 'head' || d.section === 'foot') && (d.column.index === 0 || d.column.index === 5)) d.cell.styles.halign = 'left';
+    }
+  });
+
+  // ===== Pie en todas las hojas (y encabezado si una tabla siguió en otra hoja) =====
+  const total = doc.getNumberOfPages();
+  for (let p = 1; p <= total; p++) {
+    doc.setPage(p);
+    doc.setFillColor(255, 255, 255); doc.rect(0, 0, W, 28, 'F'); encabezado();
+    doc.setFontSize(8); doc.setTextColor.apply(doc, GRIS); doc.setFont('helvetica', 'normal');
+    doc.text(titulo, M, H - 8);
+    doc.text('Página ' + p + ' de ' + total, W - M, H - 8, { align: 'right' });
+  }
+  doc.setProperties({ title: titulo, subject: 'Informe anual de movimientos de pallets', creator: 'Sen Logics' });
+  doc.__nombre = 'Informe_anual_' + anio + (o.detalle ? '' : '_resumen') + '.pdf';
+  return doc;
+}
+
+function enlazarInforme() {
+  document.addEventListener('click', e => {
+    if (e.target.closest('#btnInforme')) { abrirInforme(); return; }
+    if (e.target.closest('[data-infgen]')) generarInforme();
+  });
+}
 const Demo = (function () {
   const K = 'tarjas.demo5.servidor';
   const VARS = [['Manzana', 'Granny Smith'], ['Manzana', 'Gala'], ['Manzana', 'Fuji'], ['Manzana', 'Pink Lady'], ['Pera', 'Packham'], ['Pera', 'Abate Fetel']];
@@ -3947,6 +4314,12 @@ const Demo = (function () {
       escribir(d);
       return { aceptados: ac, rechazados: rech, compradores: comps(), stock: d.stock, horaServidor: Date.now() };
     },
+    apiHistorialAnio(anio) {
+      const y = ts => Number(new Date(ts).getFullYear()), anios = {};
+      const filas = d.rows.filter(r => { anios[y(r.ts)] = 1; return y(r.ts) === Number(anio); }).map(r =>
+        [r.ts, r.pallet, r.camara, r.movimiento === 'Salida' ? 'S' : 'I', r.operador, r.estado || 'OK'].concat(CAMPOS.map(c => r[c] === undefined ? '' : r[c])));
+      return { anio: Number(anio), filas: filas, anios: Object.keys(anios).map(Number).sort() };
+    },
     apiAnularLote(ids, op) {
       const an = [], nf = [];
       ids.forEach(id => { const r = d.rows.find(x => x.id === id); if (!r) { nf.push(id); return; } r.estado = 'ANULADO'; r.obs = 'Anulado por ' + op; an.push(id); });
@@ -3991,6 +4364,7 @@ function iniciar() {
   enlazarComp();
   enlazarCamara();
   enlazarPDF();
+  enlazarInforme();
   enlazarTablet();
   aplicarPistolaTodo();
   irA(modo() === 'sinconfig' ? 'conexion' : 'inicio');
