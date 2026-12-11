@@ -5,7 +5,7 @@
  *
  * Al publicar una versión nueva de la app, cambie VERSION para renovar la copia guardada.
  */
-const VERSION = 'sen-logics-v3';
+const VERSION = 'sen-logics-v4';
 const ARCHIVOS = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const ARCHIVOS = [
   './icons/icon-512.png',
   './icons/maskable-512.png',
   './icons/apple-touch-icon.png',
+  './icons/favicon-64.png',
   './vendor/zxing.min.js',         // lector de códigos con la cámara (respaldo), disponible sin wifi
   './vendor/jspdf.umd.min.js',     // PDF de la orden de retiro, disponible sin wifi
   './vendor/jspdf.plugin.autotable.min.js'
