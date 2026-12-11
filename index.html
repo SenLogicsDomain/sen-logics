@@ -3594,7 +3594,7 @@ function camaraEscanear() {
       if (!necesita) return registrar(null);
       // Folio sin datos en Producción: se leen calibre, embalaje, calidad, variedad y cajas de la propia tarja
       camLeyendo(cod);
-      return leerTarja(Cam.foto, Cam.fotoGeo).then(registrar, e => { console.warn('OCR', e); return registrar({ n: 0, datos: {} }); });
+      return fotoParaLeer(cod).then(f => leerTarja(f.foto, f.geo, cod)).then(registrar, e => { console.warn('OCR', e); return registrar({ n: 0, datos: {} }); });
     },
     alCerrar: n => { if (n) toast('✓ ' + n + ' movimiento(s) registrados con la cámara', 'ok'); setTimeout(enfocar, 60); }
   });
@@ -4309,9 +4309,9 @@ function girar180(g) {            // por si la tarja quedó al revés frente a l
 }
 
 /** Recorta una casilla enderezada, en gris, con contraste y ampliada. */
-function recorte(src, g, r) {
+function recorte(src, g, r, escala) {
   const W = (r[1] - r[0]) * g.w, H = (r[3] - r[2]) * g.w;
-  const k = Math.max(1, Math.min(3, 900 / W));
+  const k = escala || Math.max(1, Math.min(3, 900 / W));
   const c = document.createElement('canvas');
   c.width = Math.max(8, Math.round(W * k)); c.height = Math.max(8, Math.round(H * k));
   const x = c.getContext('2d', { willReadFrequently: true });
@@ -4357,62 +4357,257 @@ function alCatalogo(txt, campo, min) {
   return p >= min ? mejor : null;
 }
 const ETIQUETAS = /\b(CALIBRE|CAUBRE|EMBALAJE|CALIDAD|VARIEDAD|CAJAS)\b/g;
+/**
+ * Limpia y VALIDA cada dato. Si lo leído no tiene la forma esperada se descarta
+ * (mejor en blanco que un dato equivocado).
+ */
 function limpiarCampo(campo, txt) {
   const t = String(txt || '').toUpperCase().replace(ETIQUETAS, ' ').replace(/\s+/g, ' ').trim();
   const toks = t.split(' ').filter(Boolean);
-  if (campo === 'calibre') { const m = t.replace(/\s/g, '').match(/\d{2,3}/); return m ? m[0] : ''; }
-  if (campo === 'cajas') { const m = t.replace(/\s/g, '').match(/\d{1,3}/); return m && Number(m[0]) > 0 ? Number(m[0]) : ''; }
+  if (campo === 'calibre') {
+    const m = toks.map(x => x.replace(/\D/g, '')).find(x => /^\d{2,3}$/.test(x) && Number(x) >= 40 && Number(x) <= 250);
+    return m || '';
+  }
+  if (campo === 'cajas') {
+    const m = toks.map(x => x.replace(/\D/g, '')).find(x => /^\d{1,3}$/.test(x) && Number(x) >= 1 && Number(x) <= 150);
+    return m ? Number(m) : '';
+  }
   if (campo === 'embalaje') {
-    const c = toks.filter(x => /^[A-Z0-9]{4,10}$/.test(x) && /\d/.test(x) && /[A-Z]/.test(x)).sort((a, b) => b.length - a.length)[0] || '';
-    return c ? (alCatalogo(c, 'embalaje', 0.8) || c) : '';
+    for (const x of toks.sort((a, b) => b.length - a.length)) {
+      const cat = alCatalogo(x, 'embalaje', 0.85);
+      if (cat) return cat;
+      if (/^[A-Z]\d{1,2}[A-Z0-9]{1,6}$/.test(x) && /\d/.test(x)) return x;   // ej.: C19KBCT, C18KG, B12KG
+    }
+    return '';
   }
   if (campo === 'calidad') {
-    const c = toks.find(x => /^[A-Z0-9]{2,6}$/.test(x) && /[A-Z]/.test(x)) || '';
-    return c ? (alCatalogo(c, 'calidad', 0.7) || c) : '';
+    for (const x of toks) {
+      const cat = alCatalogo(x, 'calidad', 0.75);
+      if (cat) return cat;
+      if (/^[A-Z]{3,4}\d?$/.test(x)) return x;                              // ej.: FCY, CEM3, PRE1
+    }
+    return '';
   }
   if (campo === 'variedad') {
     const v = toks.filter(x => /^[A-Z]{2,}$/.test(x)).join(' ');
     if (v.length < 3) return '';
-    return alCatalogo(v, 'variedad', 0.7) || v.toLowerCase().replace(/\b\w/g, l => l.toUpperCase());
+    return alCatalogo(v, 'variedad', 0.75) || '';                           // solo variedades conocidas
   }
   return '';
 }
 
-/** Lee la tarja en una foto (canvas) dada la posición del código de barras. Devuelve { datos, n }. */
-async function leerTarja(foto, geo) {
+/* ---------- Lectura guiada por las palabras impresas de la tarja ---------- */
+
+function palabras(data) {
+  const w = [];
+  (data.blocks || []).forEach(b => (b.paragraphs || []).forEach(p => (p.lines || []).forEach(l => (l.words || []).forEach(x => w.push(x)))));
+  return w;
+}
+/** Recorte axis-alineado de un canvas, ampliado si el texto es chico. */
+function subRecorte(c, x0, y0, x1, y1, altoTexto) {
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+  x1 = Math.min(c.width, Math.ceil(x1)); y1 = Math.min(c.height, Math.ceil(y1));
+  if (x1 - x0 < 6 || y1 - y0 < 6) return null;
+  const k = Math.max(1, Math.min(4, 60 / Math.max(8, altoTexto || 30)));   // apunta a letras de ~60 px
+  const o = document.createElement('canvas');
+  o.width = Math.round((x1 - x0) * k); o.height = Math.round((y1 - y0) * k);
+  const g = o.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height);
+  return o;
+}
+async function leerCasilla(w, img, campo) {
+  if (!img) return '';
+  const wl = CASILLAS[campo].wl;
+  let v = '';
+  for (const psm of ['7', '6']) {
+    await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: wl });
+    const r = (await w.recognize(img)).data;
+    if ((campo === 'cajas' || campo === 'calibre') && r.confidence < 60) continue;   // números dudosos (cinta, sombra): en blanco
+    const x = limpiarCampo(campo, r.text);
+    if (String(x).length > String(v).length) v = x;
+    if (v !== '' && !(campo === 'calidad' && String(v).length < 3)) break;
+  }
+  return v;
+}
+
+/**
+ * Lee la tarja en una foto (canvas) dada la posición del código de barras. Devuelve { datos, n }.
+ * 1) Endereza la etiqueta con el ángulo del código y la lee completa de una vez.
+ * 2) Reconoce cada dato por su FORMA (calibre = número, embalaje = C19KBCT, variedad conocida…)
+ *    y por su lugar en la tarja; el folio impreso (igual al código) sirve de regla.
+ * 3) Con lo encontrado corrige la medida del código y relee, casilla por casilla, lo que faltó.
+ * Lo dudoso se deja en blanco: mejor vacío que un dato equivocado.
+ */
+// Dónde empieza cada dato en la tarja impresa (anchos del código, desde la esquina sup. izq. del código; y = centro de la letra)
+const POS = { calibre: [-0.03, -1.34], embalaje: [1.10, -1.22], calidad: [2.53, -1.39], variedad: [0.02, -0.39], folio0: [1.29, null], folio1: [2.93, null] };
+const ZONA_LEER = [-0.7, 4.0, -2.1, 1.1];
+const ALFANUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/';
+
+async function leerTarja(foto, geo, cod) {
   const w = await cargarOCR();
-  async function intento(g) {
-    const datos = {}; let n = 0;
-    for (const campo of Object.keys(CASILLAS)) {
-      const cfg = CASILLAS[campo];
-      const img = recorte(foto, g, cfg.r);
-      await w.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: cfg.wl });
-      let v = limpiarCampo(campo, (await w.recognize(img)).data.text);
-      // Segundo intento (línea única) si quedó vacío o sospechosamente corto
-      if (v === '' || ((campo === 'calidad' || campo === 'embalaje') && String(v).length < 4)) {
-        await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: cfg.wl });
-        const v2 = limpiarCampo(campo, (await w.recognize(img)).data.text);
-        if (String(v2).length > String(v).length) v = v2;
-      }
-      if (v !== '') { datos[campo] = v; n++; }
+  const dig = String(cod || '').replace(/\D/g, '');
+
+  async function fichas(g) {   // palabras de la etiqueta en unidades del código
+    const Z = ZONA_LEER, esc = Math.min(3, 2200 / ((Z[1] - Z[0]) * g.w)), pxU = esc * g.w;
+    const C = recorte(foto, g, Z, esc);
+    await w.setParameters({ tessedit_pageseg_mode: '11', tessedit_char_whitelist: ALFANUM });
+    const ws = palabras((await w.recognize(C, {}, { blocks: true })).data);
+    return ws.map(x => ({ t: String(x.text).toUpperCase(), c: x.confidence,
+      x0: x.bbox.x0 / pxU + Z[0], x1: x.bbox.x1 / pxU + Z[0], y0: x.bbox.y0 / pxU + Z[2], y1: x.bbox.y1 / pxU + Z[2],
+      get ym() { return (this.y0 + this.y1) / 2; }, get h() { return this.y1 - this.y0; } }));
+  }
+
+  function clasificar(fs) {
+    const d = {}, p = {}, usados = new Set();
+    const tomar = (campo, f, v) => { d[campo] = v; p[campo] = f; usados.add(f); };
+    // folio (regla)
+    let fol = null, pf = 0;
+    fs.forEach(f => { if (!/^\d+$/.test(f.t)) return; const q = dig.length >= 4 ? parecido(f.t, dig) : 0; if (q > pf) { pf = q; fol = f; } });
+    if (fol && pf >= 0.83) { p.folio = fol; usados.add(fol); } else fol = null;
+    // embalaje
+    fs.forEach(f => { if (!d.embalaje && !usados.has(f) && f.c >= 40) { const v = limpiarCampo('embalaje', f.t); if (v) tomar('embalaje', f, v); } });
+    // variedad: una o dos palabras seguidas en la misma línea
+    let mejorV = null;
+    fs.forEach(a => {
+      if (usados.has(a) || !/^[A-Z]{3,}$/.test(a.t)) return;
+      const cand = [[a]];
+      fs.forEach(b => { if (b !== a && /^[A-Z]{3,}$/.test(b.t) && b.x0 > a.x0 && b.x0 - a.x1 < 0.4 && Math.abs(b.ym - a.ym) < a.h * 0.6) cand.push([a, b]); });
+      cand.forEach(cs => {
+        const txt = cs.map(x => x.t).join(' '), v = alCatalogo(txt, 'variedad', 0.75);
+        if (v) { const q = parecido(txt, v) + cs.length * 0.01; if (!mejorV || q > mejorV.q) mejorV = { q, v, f: cs[0], fs: cs }; }
+      });
+    });
+    if (mejorV) { tomar('variedad', mejorV.f, mejorV.v); mejorV.fs.forEach(x => usados.add(x)); p.variedadFin = mejorV.fs[mejorV.fs.length - 1].x1; }
+    const lineaSup = p.embalaje ? p.embalaje.ym : (p.variedad ? p.variedad.ym - 0.95 : null);
+    const escala = p.embalaje ? p.embalaje.h / 0.215 : (p.variedad ? p.variedad.h / 0.185 : 1);
+    // calibre: número 40–250 en la línea de arriba, a la izquierda del embalaje
+    fs.forEach(f => {
+      if (d.calibre || usados.has(f) || f.c < 60 || lineaSup == null) return;
+      if (Math.abs(f.ym - lineaSup) > 0.45 * escala) return;
+      if (p.embalaje && f.x0 > p.embalaje.x0) return;
+      const v = limpiarCampo('calibre', f.t); if (v && /^\d+$/.test(f.t)) tomar('calibre', f, v);
+    });
+    // calidad: 3–4 letras (y un dígito) en la línea de arriba, a la derecha del embalaje
+    fs.forEach(f => {
+      if (d.calidad || usados.has(f) || f.c < 50 || lineaSup == null) return;
+      if (Math.abs(f.ym - lineaSup) > 0.45 * escala) return;
+      if (p.embalaje && f.x0 < p.embalaje.x1) return;
+      const v = limpiarCampo('calidad', f.t); if (v) tomar('calidad', f, v);
+    });
+    // cajas: número 1–150 en la línea de la variedad, a la derecha de ella
+    if (p.variedad) fs.forEach(f => {
+      if (d.cajas || usados.has(f) || f.c < 70) return;
+      if (Math.abs(f.ym - p.variedad.ym) > 0.3 * escala || f.x0 < p.variedadFin + 0.3 * escala) return;
+      if (!/^\d{1,3}$/.test(f.t)) return;
+      const v = limpiarCampo('cajas', f.t); if (v) tomar('cajas', f, v);
+    });
+    return { d, p };
+  }
+
+  /** Ajusta escala y desplazamiento con los datos encontrados (puntos esperados → puntos medidos). */
+  function corregir(g, p) {
+    const px = [], py = [];
+    ['calibre', 'embalaje', 'calidad', 'variedad'].forEach(k => { if (p[k]) { px.push([POS[k][0], p[k].x0]); py.push([POS[k][1], p[k].ym]); } });
+    if (p.folio) { px.push([POS.folio0[0], p.folio.x0]); px.push([POS.folio1[0], p.folio.x1]); }
+    if (px.length < 2) return null;
+    // x' = s·x + tx ; y' = s·y + ty  (mínimos cuadrados, escala común)
+    const mx = px.reduce((a, q) => a + q[0], 0) / px.length, mX = px.reduce((a, q) => a + q[1], 0) / px.length;
+    let num = 0, den = 0; px.forEach(q => { num += (q[0] - mx) * (q[1] - mX); den += (q[0] - mx) ** 2; });
+    let my = 0, mY = 0;
+    if (py.length >= 2) {
+      my = py.reduce((a, q) => a + q[0], 0) / py.length; mY = py.reduce((a, q) => a + q[1], 0) / py.length;
+      py.forEach(q => { num += (q[0] - my) * (q[1] - mY); den += (q[0] - my) ** 2; });
     }
+    const s = den > 0.05 ? num / den : 1;
+    if (!(s > 0.6 && s < 1.6)) return null;
+    const tx = mX - s * mx, ty = py.length ? (py.length >= 2 ? mY - s * my : py[0][1] - s * py[0][0]) : 0;
+    const c = Math.cos(g.ang), si = Math.sin(g.ang);
+    return { tl: { x: g.tl.x + (tx * c - ty * si) * g.w, y: g.tl.y + (tx * si + ty * c) * g.w }, ang: g.ang, w: g.w * s };
+  }
+
+  async function intento(g) {
+    let fs = await fichas(g);
+    let { d, p } = clasificar(fs);
+    let g2 = corregir(g, p);
+    const datos = Object.assign({}, d);
+    // Si la medida del código venía corrida, se vuelve a leer la etiqueta ya corregida
+    if (g2 && Math.abs(g2.w / g.w - 1) > 0.08 && Object.keys(d).length < 5) {
+      fs = await fichas(g2);
+      const r2 = clasificar(fs);
+      Object.keys(r2.d).forEach(k => { if (datos[k] === undefined || String(r2.d[k]).length > String(datos[k]).length) datos[k] = r2.d[k]; });
+      p = Object.assign({}, p, r2.p); d = r2.d;
+      g2 = corregir(g2, r2.p) || g2;
+    }
+    const puntos = ['calibre', 'embalaje', 'calidad', 'variedad', 'folio'].filter(k => p[k]).length;
+    // Releer lo que faltó con las casillas fijas (solo si la regla quedó confirmada)
+    if (g2) for (const campo of Object.keys(CASILLAS)) {
+      if (datos[campo] !== undefined) continue;
+      if (campo === 'cajas' && puntos < 3) continue;     // el número de cajas solo con la regla bien confirmada
+      const v = await leerCasilla(w, recorte(foto, g2, CASILLAS[campo].r), campo);
+      if (v !== '') datos[campo] = v;
+    }
+    const n = Object.keys(datos).length;
     if (datos.variedad) {
-      const pr = alCatalogo(datos.variedad, 'variedad', 0.99);   // especie de Producción, si la variedad existe ahí
       const i = CAMPOS.indexOf('variedad'), j = CAMPOS.indexOf('especie');
       let esp = '';
-      Object.keys(S.prod || {}).some(k => { const a = S.prod[k]; if (a[i] === pr && a[j]) { esp = a[j]; return true; } return false; });
+      Object.keys(S.prod || {}).some(k => { const x = S.prod[k]; if (x[i] === datos.variedad && x[j]) { esp = x[j]; return true; } return false; });
       datos.especie = esp || (PERAS.test(datos.variedad) ? 'Pera' : 'Manzana');
     }
-    return { datos: datos, n: n };
+    const r = { datos, n, corregido: !!g2 };
+    if (/debugocr/.test(location.href)) r.dbg = { g, g2, de: Object.keys(d), fs: fs.map(f => f.t + '@' + f.x0.toFixed(2) + ',' + f.ym.toFixed(2) + ' c' + Math.round(f.c)) };
+    return r;
   }
   let r = await intento(geo);
   if (r.n < 2) { const r2 = await intento(girar180(geo)); if (r2.n > r.n) r = r2; }
   return r;
 }
+
+/**
+ * Foto en alta resolución del momento (más nitidez para leer el texto) y posición del código en ella.
+ * Si el equipo no permite fotos, usa el cuadro del video donde se leyó el código.
+ */
+async function fotoParaLeer(cod) {
+  const base = { foto: Cam.foto, geo: Cam.fotoGeo };
+  const pista = Cam.stream && Cam.stream.getVideoTracks()[0];
+  if (!pista || !window.ImageCapture) return base;
+  try {
+    const blob = await new ImageCapture(pista).takePhoto();
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, 3000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const geo = await ubicarCodigo(c, cod);
+    return geo ? { foto: c, geo: geo } : base;
+  } catch (e) { return base; }
+}
+/** Busca el código de barras en una foto y devuelve su posición. */
+async function ubicarCodigo(c, cod) {
+  await prepararDetector();
+  if (Cam.det) {
+    const r = await Cam.det.detect(c);
+    const x = r.find(y => clave(y.rawValue) === clave(cod)) || null;
+    return x && x.cornerPoints && x.cornerPoints.length === 4 ? geoDesdeEsquinas(x.cornerPoints) : null;
+  }
+  const k = Math.min(1, 1600 / c.width);
+  const t = document.createElement('canvas'); t.width = Math.round(c.width * k); t.height = Math.round(c.height * k);
+  t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+  Cam.geos = {};
+  const zonas = [[0, 0, 1, 1], [0, 0.3, 1, 0.7], [0, 0, 1, 0.6], [0, 0.4, 1, 0.6]];
+  for (const z of zonas) {
+    const v = leerZona(t, z[0] * t.width, z[1] * t.height, z[2] * t.width, z[3] * t.height);
+    if (v && clave(v) === clave(cod) && Cam.geos[v]) {
+      const g = Cam.geos[v];
+      return { tl: { x: g.tl.x / k, y: g.tl.y / k }, ang: g.ang, w: g.w / k };
+    }
+  }
+  return null;
+}
+if (/debugocr/.test(location.href)) window.__senOCR = { leerTarja: leerTarja, ubicarCodigo: ubicarCodigo, prepararDetector: prepararDetector };
+
+function faltantes(d) { return ['variedad', 'calibre', 'embalaje', 'calidad', 'cajas'].filter(c => d[c] === undefined || d[c] === ''); }
 function txtLeidos(d) {
   return [d.variedad, d.calibre && 'Cal. ' + d.calibre, d.embalaje, d.calidad, d.cajas !== undefined && d.cajas !== '' ? d.cajas + ' cajas' : ''].filter(Boolean).join(' · ');
 }
-function faltantes(d) { return ['variedad', 'calibre', 'embalaje', 'calidad', 'cajas'].filter(c => d[c] === undefined || d[c] === ''); }
 
 /* ---------- Editar / leer los datos de un pallet que ya está en cámara ---------- */
 function abrirDatosTarja(folio) {
@@ -4441,7 +4636,7 @@ function leerDatosConCamara() {
       if (!Cam.foto) return { ok: false, msg: 'no se pudo tomar la foto' };
       camLeyendo(cod);
       let r;
-      try { r = await leerTarja(Cam.foto, Cam.fotoGeo); } catch (e) { return { ok: false, msg: 'no se pudo leer el texto: ' + ((e && e.message) || e) }; }
+      try { const f = await fotoParaLeer(cod); r = await leerTarja(f.foto, f.geo, cod); } catch (e) { return { ok: false, msg: 'no se pudo leer el texto: ' + ((e && e.message) || e) }; }
       Object.keys(r.datos).forEach(c => { const i = $('dt_' + c); if (i) { i.value = r.datos[c]; i.classList.add('leido'); } });
       toast(r.n ? '✓ Leído: ' + txtLeidos(r.datos) + (faltantes(r.datos).length ? ' · revise: ' + faltantes(r.datos).join(', ') : '') : 'No se pudo leer el texto de la tarja. Escríbalo a mano.', r.n ? 'ok' : 'warn');
       return { ok: true };
@@ -4460,6 +4655,7 @@ function guardarDatosTarja() {
     cerrarModales(); render(); toast('✓ Datos guardados para el pallet ' + S.mk.folio, 'ok');
   }
 }
+
 function enlazarOCR() {
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-editdatos]');
