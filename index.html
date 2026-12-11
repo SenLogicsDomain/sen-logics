@@ -614,6 +614,11 @@ body.oscuro .lnk{color:#ff8a80}
 .pdf-listo small{color:var(--txt2)}
 .pdf-acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .pdf-acc .btn{flex:1 1 140px;justify-content:center}
+/* Datos de la tarja */
+.dt-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.dt-grid .campo-c input.leido{border-color:#43a047;background:#e8f5e9}
+body.oscuro .dt-grid .campo-c input.leido{background:#173a1c}
+@media (max-width:560px){ .dt-grid{grid-template-columns:1fr} }
 /* Historial → Anular varios */
 #btnAnuVarios.act{background:var(--rojo);color:#fff;border-color:var(--rojo)}
 #anuAviso{background:var(--rojo-claro);border-color:var(--rojo2)}
@@ -937,6 +942,8 @@ body.oscuro .lnk{color:#ff8a80}
           <label class="switch"><input type="checkbox" id="swPistola"><span></span></label></div>
         <div class="opcion"><span class="ic"><i data-ico="sol"></i></span><span class="tx"><b>Mantener pantalla encendida</b><small>La tablet no se apaga sola mientras la app está abierta</small></span>
           <label class="switch"><input type="checkbox" id="swPantalla"><span></span></label></div>
+        <div class="opcion"><span class="ic"><i data-ico="camara"></i></span><span class="tx"><b>Leer el texto de la tarja con la cámara</b><small>Al escanear con la 📷 un folio que no está en Producción, lee variedad, calibre, embalaje, calidad y cajas de la tarja (tarda 1–3 s)</small></span>
+          <label class="switch"><input type="checkbox" id="swOcr"><span></span></label></div>
       </div>
       <div class="grupo">
         <h3>Operador y equipo</h3>
@@ -984,6 +991,7 @@ body.oscuro .lnk{color:#ff8a80}
         <li><b>Compradores</b>: registre “Comprador 1”, “Comprador 2”, etc. Desde cada tarjeta puede <b>vincular pallets</b>, verlos en una lista o en el mapa, cambiarle el nombre o el color, o eliminarlo (sus pallets quedan sin comprador).</li>
         <li><b>Buscar pallets → Varios · pedido</b>: aparecen todos los pallets en cámara. Toque los que necesita, o escanéelos uno tras otro (también puede pegar una lista de folios). Con la selección puede <b>asignarla a un comprador</b>, verla <b>en el mapa</b> o <b>copiar la ruta de retiro</b> ordenada por cámara, calle y cupo.</li>
         <li><b>PDF de la orden de retiro</b> (Buscar pallets → Varios → <b>PDF</b>): elija el pedido seleccionado, los pallets mostrados o todo el inventario. Sale agrupado por cámara en orden calle → cupo, con casilla para que el gruero marque cada pallet y espacio para firmas. Se puede <b>ver, descargar y enviar/imprimir</b> (en Android, “Enviar” abre WhatsApp, correo o Imprimir).</li>
+        <li><b>Datos de la tarja con la cámara</b>: si el folio no está en la hoja Producción, al escanearlo con la 📷 la app lee también el texto de la tarja (variedad, calibre, embalaje, calidad y cajas) y lo guarda con el ingreso. Mantenga la tablet quieta 1 a 3 segundos con toda la etiqueta a la vista. Para un pallet que ya está en cámara “sin datos”: Buscar pallets → su folio → <b>Leer datos de la tarja</b> (también se pueden corregir a mano). La pistola no puede leer texto, solo el código de barras.</li>
         <li><b>📷 Cámara</b>: lee el código de barras de la tarja con la cámara de la tablet, sin pistola. En <b>Escanear pallets</b> registra la entrada o salida igual que la pistola, una tarja tras otra hasta tocar <b>Listo</b> (cada tarja se registra una sola vez por lectura, aunque siga frente a la cámara). En <b>Buscar pallets</b> busca el folio, o en “Varios” lo agrega al pedido. La primera vez, Chrome pide permiso para usar la cámara.</li>
         <li>Cuando un pallet <b>sale</b> de la cámara, su cupo queda <b>libre</b> automáticamente.</li>
         <li>En la tablet: toque las opciones con el dedo; deslice desde el borde izquierdo para abrir el menú y use el botón <b>atrás</b> para volver al inicio. Con la pistola conectada, el teclado en pantalla no se abre; toque <b>⌨</b> para escribir un folio a mano.</li>
@@ -992,7 +1000,7 @@ body.oscuro .lnk{color:#ff8a80}
         <li><b>Sin wifi</b> se puede seguir escaneando. Las lecturas quedan en <b>Pendientes</b> y se suben solas al volver la conexión. No cierre la app sin wifi.</li>
         <li>Para corregir un error, use la <b>✕</b> en la fila. Si anula una salida, el pallet vuelve a su cámara.</li>
       </ol>
-      <p class="credito">Lector de códigos de respaldo: ZXing (licencia Apache 2.0). PDF: jsPDF y jsPDF-AutoTable (licencia MIT).</p>
+      <p class="credito">Lector de códigos de respaldo: ZXing (licencia Apache 2.0). PDF: jsPDF y jsPDF-AutoTable (licencia MIT). Lectura de texto: Tesseract.js (licencia Apache 2.0).</p>
     </div>
   </section>
 </main>
@@ -1204,6 +1212,7 @@ function stockMap() {
     if (u.quitar) { delete s.calle; delete s.cupo; }
     else if (!u.soloDestino && !u.soloComprador) { s.camara = u.camara || s.camara; s.calle = u.calle; s.cupo = u.cupo; }
     if (u.compradorId !== undefined) { s.compradorId = u.compradorId; s.comprador = u.comprador; }
+    if (u.datos) CAMPOS.forEach(k => { if (u.datos[k] !== undefined) { if (u.datos[k] === '') delete s[k]; else s[k] = u.datos[k]; } });
     m.set(u.pallet, s);
   });
   // Compradores eliminados en este equipo (aún sin subir): sus pallets quedan sin comprador
@@ -1429,7 +1438,7 @@ function procesar(bruto, opts) {
   const code = String(bruto || '').replace(/[\u0000-\u001F\u007F]/g, '').trim();
   if (!code) return null;
   if (!S.operador) { abrirOperador(); toast('Ingrese su nombre antes de escanear.', 'warn'); return null; }
-  const camSel = opts ? opts.camara : S.camara;
+  const camSel = opts && opts.camara ? opts.camara : S.camara;
   if (!camSel) { error('Elija una cámara antes de escanear.'); return null; }
 
   if (S.config.patron) {
@@ -1462,7 +1471,7 @@ function procesar(bruto, opts) {
 
   const mov = dentro ? SALIDA : INGRESO;
   const camara = dentro ? dentro.camara : camSel;
-  const datos = datosProd(code) || (dentro ? copiarDatos({}, dentro) : {});
+  const datos = datosProd(code) || (dentro ? copiarDatos({}, dentro) : copiarDatos({}, opts && opts.datosLeidos));   // datosLeidos: texto de la tarja leído con la cámara
 
   const reg = copiarDatos({
     id: uuid(), pallet: code, ts: t, camara: camara, movimiento: mov,
@@ -1477,7 +1486,7 @@ function procesar(bruto, opts) {
   S.nuevoId = reg.id;
   render();
 
-  if (opts) beep('ok');
+  if (opts && opts.camara) beep('ok');                 // desde el Mapa: el aviso lo da el mapa
   else if (mov === INGRESO) feedback('ok', '▶ ENTRA a ' + camara + ' · ' + fHora(t), code,
     txtDatos(reg) + '<div class="u-acc"><button class="btn sec mini" data-ubicar="' + esc(code) + '">' + ico('pin') + 'Ubicar en el mapa</button></div>');
   else feedback('sale', '◀ SALE de ' + camara + (dentro.ts ? ' · estuvo ' + fDur(t - dentro.ts) : ''), code,
@@ -2676,7 +2685,7 @@ function ubicarCambio(u, sinSync) {
   const st = stockMap();
   const s = st.get(u.pallet);
   if (!s) { toast('El pallet ' + u.pallet + ' no está en cámara.', 'err'); beep('err'); return false; }
-  if (!u.soloComprador && !u.quitar) {
+  if (!u.soloComprador && !u.soloDatos && !u.quitar) {
     let ocup = null;
     st.forEach(x => { if (x.pallet !== u.pallet && x.camara === u.camara && Number(x.calle) === Number(u.calle) && Number(x.cupo) === Number(u.cupo)) ocup = x; });
     if (ocup) { toast('Ese cupo ya está ocupado por el pallet ' + ocup.pallet + '.', 'err'); beep('err'); return false; }
@@ -2685,7 +2694,8 @@ function ubicarCambio(u, sinSync) {
   const pend = S.cola.find(r => r.id === s.id && r.movimiento === INGRESO);
   if (pend) {
     if (u.quitar) { delete pend.calle; delete pend.cupo; }
-    else if (!u.soloComprador) { pend.camara = u.camara || pend.camara; pend.calle = u.calle; pend.cupo = u.cupo; }
+    else if (!u.soloComprador && !u.soloDatos) { pend.camara = u.camara || pend.camara; pend.calle = u.calle; pend.cupo = u.cupo; }
+    if (u.datos) CAMPOS.forEach(k => { if (u.datos[k] !== undefined) { if (u.datos[k] === '') delete pend[k]; else pend[k] = u.datos[k]; } });
     if (u.compradorId !== undefined) {
       if (u.compradorId) { pend.compradorId = u.compradorId; pend.comprador = u.comprador; }
       else { delete pend.compradorId; delete pend.comprador; }
@@ -3041,6 +3051,8 @@ function renderBuscarUno(todos, st) {
     (dentro ? '<div class="acc acc-ficha">' +
       '<button class="btn sec" data-ubicar="' + esc(dentro.pallet) + '">' + ico('mapa') + (tieneUbic(dentro) ? 'Ver en el mapa' : 'Ubicar en el mapa') + '</button>' +
       '<button class="btn sec" data-asigcomp="' + esc(dentro.pallet) + '">' + ico('usuarios') + (comp ? 'Cambiar comprador' : 'Asignar comprador') + '</button>' +
+      '<button class="btn ' + (tieneDatos(base) ? 'sec' : 'pri') + '" data-editdatos="' + esc(dentro.pallet) + '">' + ico(tieneDatos(base) ? 'editar' : 'camara') +
+        (tieneDatos(base) ? 'Datos de la tarja' : 'Leer datos de la tarja') + '</button>' +
       '<button class="btn ' + (enPedido ? 'sec' : 'pri') + '" data-alpedido="' + esc(dentro.pallet) + '">' + ico(enPedido ? 'check' : 'mas') +
         (enPedido ? 'En el pedido' : 'Agregar al pedido') + '</button></div>' : '') + '</div>' +
     '<p class="lbl-sec">Movimientos de este pallet</p>' +
@@ -3346,7 +3358,7 @@ function camMsg(t, err) {
  */
 async function abrirCamara(opts) {
   if (Cam.opts) cerrarCamara();
-  Cam.opts = opts; Cam.n = 0; Cam.ultimo = ''; Cam.ultimoTs = 0;
+  Cam.opts = opts; Cam.n = 0; Cam.ocupado = false; Cam.ultimo = ''; Cam.ultimoTs = 0;
   $('camTit').textContent = opts.titulo || 'Leer con la cámara';
   $('camUlt').innerHTML = opts.continuo ? 'Apunte al código de barras de cada tarja · lee uno tras otro' : 'Apunte al código de barras de la tarja';
   $('camListo').textContent = opts.continuo ? 'Listo' : 'Cancelar';
@@ -3358,7 +3370,7 @@ async function abrirCamara(opts) {
   if (!camaraDisponible()) { camMsg('Este equipo o navegador no permite usar la cámara.', true); return; }
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
   } catch (e) { camMsg(mensajeErrorCam(e), true); return; }
   if (Cam.opts !== opts) { stream.getTracks().forEach(t => t.stop()); return; }   // se cerró mientras pedía permiso
   Cam.stream = stream;
@@ -3424,7 +3436,7 @@ function cargarZXing() {
 async function bucleCamara() {
   if (!Cam.activo) return;
   const v = $('camVideo');
-  if (v.readyState >= 2 && v.videoWidth) {
+  if (!Cam.ocupado && v.readyState >= 2 && v.videoWidth) {
     try {
       const cods = await detectar(v);
       if (Cam.activo && cods.length) manejarLectura(cods);
@@ -3433,8 +3445,22 @@ async function bucleCamara() {
   if (Cam.activo) Cam.timer = setTimeout(bucleCamara, Cam.det ? 110 : 160);
 }
 
+/** Copia el cuadro actual del video: se detecta sobre esta copia, así la foto para leer el texto coincide exactamente. */
+function fotografiar(v) {
+  const c = Cam.cuadro || (Cam.cuadro = document.createElement('canvas'));
+  if (c.width !== v.videoWidth || c.height !== v.videoHeight) { c.width = v.videoWidth; c.height = v.videoHeight; }
+  c.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0);
+  return c;
+}
 async function detectar(v) {
-  if (Cam.det) return (await Cam.det.detect(v)).map(x => x.rawValue).filter(Boolean);
+  const f = fotografiar(v);
+  Cam.geos = {};
+  if (Cam.det) {
+    const r = await Cam.det.detect(f);
+    r.forEach(x => { if (x.rawValue && x.cornerPoints && x.cornerPoints.length === 4) Cam.geos[x.rawValue] = geoDesdeEsquinas(x.cornerPoints); });
+    return r.map(x => x.rawValue).filter(Boolean);
+  }
+  v = f;
   // ZXing entrega un solo código por imagen: se analiza la zona del recuadro y, si lo leído
   // no parece un folio (otra etiqueta de la tarja), se prueban las mitades de esa zona.
   // Zonas (fracciones del cuadro: x, y, ancho, alto): primero el centro, donde se apunta; luego más amplias.
@@ -3456,7 +3482,15 @@ function leerZona(v, sx, sy, sw, sh) {
   c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
   c.getContext('2d', { willReadFrequently: true }).drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
   const Z = window.ZXing;
-  try { return Cam.zx.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText(); }
+  try {
+    const res = Cam.zx.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c))));
+    const t = res.getText(), p = res.getResultPoints() || [];
+    if (p.length >= 2) {   // posición del código en la foto completa (para leer el texto de la tarja)
+      const a = { x: sx + p[0].getX() / k, y: sy + p[0].getY() / k }, b = { x: sx + p[p.length - 1].getX() / k, y: sy + p[p.length - 1].getY() / k };
+      Cam.geos[t] = geoDesdeLinea(a, b);
+    }
+    return t;
+  }
   catch (e) { return ''; }
   finally { try { Cam.zx.reset(); } catch (e) {} }
 }
@@ -3476,7 +3510,7 @@ function puntajeFolio(x) {
 }
 
 /** Elige el código de la tarja entre los leídos y se lo entrega al apartado que abrió la cámara. */
-function manejarLectura(cods) {
+async function manejarLectura(cods) {
   const lim = cods.map(x => String(x).replace(/[\u0000-\u001F\u007F]/g, '').trim()).filter(Boolean);
   if (!lim.length) return;
   let cod = null, mejor = 1;
@@ -3486,7 +3520,20 @@ function manejarLectura(cods) {
   if (cod === Cam.ultimo && t - Cam.ultimoTs < 2500) return; // el mismo código sigue frente a la cámara
   Cam.ultimo = cod; Cam.ultimoTs = t;
   const opts = Cam.opts;
-  const r = (opts && opts.alLeer(cod)) || { ok: true };
+  // Foto y posición del código, por si hay que leer el texto de la tarja
+  if (Cam.cuadro && Cam.geos && Cam.geos[cod]) {
+    const c = document.createElement('canvas'); c.width = Cam.cuadro.width; c.height = Cam.cuadro.height;
+    c.getContext('2d').drawImage(Cam.cuadro, 0, 0); Cam.foto = c; Cam.fotoGeo = Cam.geos[cod];
+  } else { Cam.foto = null; Cam.fotoGeo = null; }
+  let r = opts && opts.alLeer(cod);
+  if (r && typeof r.then === 'function') {          // lectura del texto: la cámara espera sin leer otros códigos
+    Cam.ocupado = true;
+    try { r = await r; } catch (e) { r = { ok: false, msg: (e && e.message) || 'error' }; }
+    Cam.ocupado = false;
+    Cam.ultimo = cod; Cam.ultimoTs = Date.now();
+    if (Cam.opts !== opts) return;                  // se cerró mientras leía
+  }
+  r = r || { ok: true };
   if (!r.repetido) {                                        // una tarja ya atendida no vuelve a sonar
     if (!opts.silencio) beep(r.ok === false ? 'err' : 'ok');  // Escanear usa los pitidos de entrada/salida
     const m = $('camMarco');
@@ -3496,7 +3543,8 @@ function manejarLectura(cods) {
     if (r.ok !== false && r.nuevo !== false && !r.repetido) Cam.n++;
     $('camUlt').innerHTML = (r.ok === false ? '<span class="cu-mal">⚠ ' : '<span class="cu-bien">✓ ') + '<b>' + esc(cod) + '</b> ' + esc(r.msg || '') + '</span>' +
       '<span class="cu-n">' + Cam.n + ' ' + (opts.etiqueta || 'leído(s)') + '</span>';
-  } else setTimeout(cerrarCamara, 250);
+  } else if (r.ok !== false) setTimeout(cerrarCamara, 250);
+  else $('camUlt').innerHTML = '<span class="cu-mal">⚠ <b>' + esc(cod) + '</b> ' + esc(r.msg || '') + '</span>';
 }
 
 function pararCamara() {
@@ -3531,16 +3579,29 @@ function camaraEscanear() {
     alLeer: cod => {
       const k = clave(cod);
       if (atendidos.has(k)) return Object.assign({}, atendidos.get(k), { repetido: true });
-      S.ultimoError = '';
-      const reg = procesar(cod);
-      const r = reg
-        ? { ok: true, nuevo: true, msg: reg.movimiento === INGRESO ? '▶ ENTRA a ' + reg.camara : '◀ SALE de ' + reg.camara }
-        : { ok: false, msg: S.ultimoError || 'no se registró' };
-      atendidos.set(k, r);
-      return r;
+      const necesita = S.pref.ocr !== false && Cam.foto && !datosProd(cod) && !buscarEnStock(stockMap(), cod);
+      const registrar = leido => {
+        S.ultimoError = '';
+        const reg = procesar(cod, leido && leido.n ? { datosLeidos: leido.datos } : undefined);
+        const extra = leido ? (leido.n ? ' · ' + txtLeidos(leido.datos) + (faltantes(leido.datos).length ? ' · faltó: ' + faltantes(leido.datos).join(', ') : '')
+                                       : ' · no se pudo leer el texto de la tarja') : '';
+        const r = reg
+          ? { ok: true, nuevo: true, msg: (reg.movimiento === INGRESO ? '▶ ENTRA a ' + reg.camara : '◀ SALE de ' + reg.camara) + extra }
+          : { ok: false, msg: S.ultimoError || 'no se registró' };
+        atendidos.set(k, r);
+        return r;
+      };
+      if (!necesita) return registrar(null);
+      // Folio sin datos en Producción: se leen calibre, embalaje, calidad, variedad y cajas de la propia tarja
+      camLeyendo(cod);
+      return leerTarja(Cam.foto, Cam.fotoGeo).then(registrar, e => { console.warn('OCR', e); return registrar({ n: 0, datos: {} }); });
     },
     alCerrar: n => { if (n) toast('✓ ' + n + ' movimiento(s) registrados con la cámara', 'ok'); setTimeout(enfocar, 60); }
   });
+}
+
+function camLeyendo(cod) {
+  $('camUlt').innerHTML = '<span class="cu-bien">⏳ <b>' + esc(cod) + '</b> leyendo los datos de la tarja… mantenga la tablet quieta</span>';
 }
 
 /** Botón 📷 de Buscar pallets. */
@@ -4186,6 +4247,229 @@ function enlazarInforme() {
     if (e.target.closest('[data-infgen]')) generarInforme();
   });
 }
+
+/* =====================================================================
+ *  LECTURA DEL TEXTO DE LA TARJA (OCR) CON LA CÁMARA
+ *  La tarja de Thomsen tiene siempre el mismo diseño: el código de barras
+ *  abajo a la izquierda; sobre él CALIBRE · EMBALAJE · CALIDAD, y más
+ *  arriba VARIEDAD · Cajas. Con el código de barras como regla se recorta
+ *  cada casilla y se lee por separado (Tesseract, incluido en vendor/ocr).
+ * ===================================================================== */
+const OCR_CDN = { js: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+  worker: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+  core: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
+  lang: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int' };
+// Casillas medidas en "anchos del código de barras" desde su esquina superior izquierda: [x desde, x hasta, y desde, y hasta]
+const CASILLAS = {
+  calibre:  { r: [-0.35, 1.05, -1.88, -1.1], wl: '0123456789' },
+  embalaje: { r: [0.95, 2.55, -1.88, -1.1], wl: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' },
+  calidad:  { r: [2.35, 3.75, -2.1, -1.0], wl: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789' },
+  variedad: { r: [-0.35, 2.75, -0.97, -0.3], wl: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ ' },
+  cajas:    { r: [2.55, 3.6, -1.04, -0.37], wl: '0123456789' }
+};
+const ALTO_COD = 0.335;           // alto de las barras / ancho del código (fijo en la tarja impresa)
+const VARIEDADES = ['Granny Smith', 'Gala', 'Royal Gala', 'Galaxy', 'Brookfield', 'Buckeye Gala', 'Fuji', 'Pink Lady', 'Cripps Pink', 'Red Delicious',
+  'Red Chief', 'Scarlet Spur', 'Golden Delicious', 'Braeburn', 'Ambrosia', 'Jazz', 'Envy', 'Kanzi', 'Modi', 'Cosmic Crisp', 'Honeycrisp',
+  'Packham', 'Packham Triumph', 'Abate Fetel', 'Bosc', 'Beurre Bosc', 'Forelle', 'Santa Maria', 'Coscia', 'Williams', 'Bartlett', 'Red Bartlett', 'Carmen', 'Winter Nelis'];
+const PERAS = /packham|abate|bosc|forelle|santa maria|coscia|williams|bartlett|carmen|nelis|pera/i;
+
+let ocrListo = null;
+function cargarOCR() {
+  if (ocrListo) return ocrListo;
+  const local = !HAY_GAS && location.protocol !== 'file:';
+  const abs = p => new URL(p, location.href).href;
+  ocrListo = (async () => {
+    if (!window.Tesseract) {
+      try { if (!local) throw 0; await cargarScript('vendor/ocr/tesseract.min.js'); }
+      catch (e) { await cargarScript(OCR_CDN.js); }
+    }
+    const opts = local
+      ? { workerPath: abs('vendor/ocr/worker.min.js'), corePath: abs('vendor/ocr/'), langPath: abs('vendor/ocr'), workerBlobURL: false, gzip: true }
+      : { workerPath: OCR_CDN.worker, corePath: OCR_CDN.core, langPath: OCR_CDN.lang, gzip: true };
+    return window.Tesseract.createWorker('eng', 1, opts);
+  })();
+  ocrListo.catch(() => { ocrListo = null; });
+  return ocrListo;
+}
+
+/* ---------- Geometría del código de barras ---------- */
+/** Desde el lector nativo (esquinas) o desde ZXing (dos puntos sobre la línea leída). */
+function geoDesdeEsquinas(p) {
+  const tl = p[0], tr = p[1];
+  return { tl: { x: tl.x, y: tl.y }, ang: Math.atan2(tr.y - tl.y, tr.x - tl.x), w: Math.hypot(tr.x - tl.x, tr.y - tl.y) };
+}
+function geoDesdeLinea(a, b) {   // ZXing marca el centro de los patrones de inicio y fin (≈ 83% del ancho)
+  const ang = Math.atan2(b.y - a.y, b.x - a.x), w = Math.hypot(b.x - a.x, b.y - a.y) / 0.83, h = w * ALTO_COD;
+  const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, c = Math.cos(ang), s = Math.sin(ang);
+  return { tl: { x: cx - c * w / 2 + s * h / 2, y: cy - s * w / 2 - c * h / 2 }, ang: ang, w: w };
+}
+function girar180(g) {            // por si la tarja quedó al revés frente a la cámara
+  const h = g.w * ALTO_COD, c = Math.cos(g.ang), s = Math.sin(g.ang);
+  return { tl: { x: g.tl.x + c * g.w - s * h, y: g.tl.y + s * g.w + c * h }, ang: g.ang + Math.PI, w: g.w };
+}
+
+/** Recorta una casilla enderezada, en gris, con contraste y ampliada. */
+function recorte(src, g, r) {
+  const W = (r[1] - r[0]) * g.w, H = (r[3] - r[2]) * g.w;
+  const k = Math.max(1, Math.min(3, 900 / W));
+  const c = document.createElement('canvas');
+  c.width = Math.max(8, Math.round(W * k)); c.height = Math.max(8, Math.round(H * k));
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.imageSmoothingQuality = 'high';
+  x.scale(k, k); x.translate(-r[0] * g.w, -r[2] * g.w); x.rotate(-g.ang); x.translate(-g.tl.x, -g.tl.y);
+  x.drawImage(src, 0, 0);
+  // gris + estirar contraste (corta el 2% más oscuro y más claro)
+  const im = x.getImageData(0, 0, c.width, c.height), d = im.data, hist = new Array(256).fill(0), n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) { const v = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0; d[i] = v; hist[v]++; }
+  let lo = 0, hi = 255, acc = 0;
+  while (lo < 255 && (acc += hist[lo]) < n * 0.02) lo++;
+  acc = 0; while (hi > 0 && (acc += hist[hi]) < n * 0.02) hi--;
+  const esc2 = 255 / Math.max(1, hi - lo);
+  for (let i = 0; i < d.length; i += 4) { const v = Math.max(0, Math.min(255, (d[i] - lo) * esc2)); d[i] = d[i + 1] = d[i + 2] = v; }
+  x.setTransform(1, 0, 0, 1, 0, 0); x.putImageData(im, 0, 0);
+  return c;
+}
+
+/* ---------- Limpieza y validación de cada dato ---------- */
+function parecido(a, b) {
+  a = a.toUpperCase(); b = b.toUpperCase();
+  if (a === b) return 1;
+  const m = a.length, n = b.length; if (!m || !n) return 0;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return 1 - prev[n] / Math.max(m, n);
+}
+/** Valores ya conocidos de Producción (para corregir letras mal leídas). */
+function catalogo(campo) {
+  const i = CAMPOS.indexOf(campo), set = new Set();
+  Object.keys(S.prod || {}).forEach(k => { const v = S.prod[k][i]; if (v !== '' && v != null) set.add(String(v)); });
+  if (campo === 'variedad') VARIEDADES.forEach(v => set.add(v));
+  return Array.from(set);
+}
+function alCatalogo(txt, campo, min) {
+  let mejor = null, p = 0;
+  catalogo(campo).forEach(v => { const s = parecido(txt, v); if (s > p) { p = s; mejor = v; } });
+  return p >= min ? mejor : null;
+}
+const ETIQUETAS = /\b(CALIBRE|CAUBRE|EMBALAJE|CALIDAD|VARIEDAD|CAJAS)\b/g;
+function limpiarCampo(campo, txt) {
+  const t = String(txt || '').toUpperCase().replace(ETIQUETAS, ' ').replace(/\s+/g, ' ').trim();
+  const toks = t.split(' ').filter(Boolean);
+  if (campo === 'calibre') { const m = t.replace(/\s/g, '').match(/\d{2,3}/); return m ? m[0] : ''; }
+  if (campo === 'cajas') { const m = t.replace(/\s/g, '').match(/\d{1,3}/); return m && Number(m[0]) > 0 ? Number(m[0]) : ''; }
+  if (campo === 'embalaje') {
+    const c = toks.filter(x => /^[A-Z0-9]{4,10}$/.test(x) && /\d/.test(x) && /[A-Z]/.test(x)).sort((a, b) => b.length - a.length)[0] || '';
+    return c ? (alCatalogo(c, 'embalaje', 0.8) || c) : '';
+  }
+  if (campo === 'calidad') {
+    const c = toks.find(x => /^[A-Z0-9]{2,6}$/.test(x) && /[A-Z]/.test(x)) || '';
+    return c ? (alCatalogo(c, 'calidad', 0.7) || c) : '';
+  }
+  if (campo === 'variedad') {
+    const v = toks.filter(x => /^[A-Z]{2,}$/.test(x)).join(' ');
+    if (v.length < 3) return '';
+    return alCatalogo(v, 'variedad', 0.7) || v.toLowerCase().replace(/\b\w/g, l => l.toUpperCase());
+  }
+  return '';
+}
+
+/** Lee la tarja en una foto (canvas) dada la posición del código de barras. Devuelve { datos, n }. */
+async function leerTarja(foto, geo) {
+  const w = await cargarOCR();
+  async function intento(g) {
+    const datos = {}; let n = 0;
+    for (const campo of Object.keys(CASILLAS)) {
+      const cfg = CASILLAS[campo];
+      const img = recorte(foto, g, cfg.r);
+      await w.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: cfg.wl });
+      let v = limpiarCampo(campo, (await w.recognize(img)).data.text);
+      // Segundo intento (línea única) si quedó vacío o sospechosamente corto
+      if (v === '' || ((campo === 'calidad' || campo === 'embalaje') && String(v).length < 4)) {
+        await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: cfg.wl });
+        const v2 = limpiarCampo(campo, (await w.recognize(img)).data.text);
+        if (String(v2).length > String(v).length) v = v2;
+      }
+      if (v !== '') { datos[campo] = v; n++; }
+    }
+    if (datos.variedad) {
+      const pr = alCatalogo(datos.variedad, 'variedad', 0.99);   // especie de Producción, si la variedad existe ahí
+      const i = CAMPOS.indexOf('variedad'), j = CAMPOS.indexOf('especie');
+      let esp = '';
+      Object.keys(S.prod || {}).some(k => { const a = S.prod[k]; if (a[i] === pr && a[j]) { esp = a[j]; return true; } return false; });
+      datos.especie = esp || (PERAS.test(datos.variedad) ? 'Pera' : 'Manzana');
+    }
+    return { datos: datos, n: n };
+  }
+  let r = await intento(geo);
+  if (r.n < 2) { const r2 = await intento(girar180(geo)); if (r2.n > r.n) r = r2; }
+  return r;
+}
+function txtLeidos(d) {
+  return [d.variedad, d.calibre && 'Cal. ' + d.calibre, d.embalaje, d.calidad, d.cajas !== undefined && d.cajas !== '' ? d.cajas + ' cajas' : ''].filter(Boolean).join(' · ');
+}
+function faltantes(d) { return ['variedad', 'calibre', 'embalaje', 'calidad', 'cajas'].filter(c => d[c] === undefined || d[c] === ''); }
+
+/* ---------- Editar / leer los datos de un pallet que ya está en cámara ---------- */
+function abrirDatosTarja(folio) {
+  const s = buscarEnStock(stockMap(), folio); if (!s) return;
+  const d = conDatos(s);
+  S.mk = { modo: 'datos', folio: s.pallet };
+  $('mkSub').textContent = 'Pallet ' + s.pallet;
+  $('mkTit').textContent = 'Datos de la tarja';
+  const campo = (c, t, ph, num) => '<label class="campo-c">' + t + '<input id="dt_' + c + '" value="' + esc(d[c] === undefined ? '' : d[c]) + '" placeholder="' + ph + '"' +
+    (num ? ' inputmode="numeric"' : '') + ' autocomplete="off"></label>';
+  $('mkCuerpo').innerHTML =
+    (camaraDisponible() ? '<button class="btn pri" style="width:100%;justify-content:center" data-dtcam>' + ico('camara') + 'Leer los datos de la tarja con la cámara</button>' +
+      '<p class="muted" style="margin:6px 0 4px;font-size:13px">Apunte al código de barras de la tarja, con toda la etiqueta a la vista.</p>' : '') +
+    '<div class="dt-grid">' + campo('variedad', 'Variedad', 'Ej.: Granny Smith') + campo('calibre', 'Calibre', 'Ej.: 125', 1) +
+    campo('embalaje', 'Embalaje', 'Ej.: C19KBCG') + campo('calidad', 'Calidad', 'Ej.: CEM3') + campo('cajas', 'Cajas', 'Ej.: 49', 1) +
+    campo('especie', 'Especie', 'Manzana / Pera') + '</div>';
+  $('mkAcc').innerHTML = '<span class="flex"></span><button class="btn sec" data-cerrar>Cancelar</button><button class="btn pri" data-dtguardar>' + ico('check') + 'Guardar datos</button>';
+  $('mComp').hidden = false;
+}
+function leerDatosConCamara() {
+  const folio = S.mk.folio;
+  abrirCamara({
+    titulo: 'Leer datos de la tarja · ' + folio, continuo: false, ocr: true,
+    alLeer: async cod => {
+      if (clave(cod) !== clave(folio)) return { ok: false, msg: 'es otra tarja (' + cod + '): apunte a la del pallet ' + folio };
+      if (!Cam.foto) return { ok: false, msg: 'no se pudo tomar la foto' };
+      camLeyendo(cod);
+      let r;
+      try { r = await leerTarja(Cam.foto, Cam.fotoGeo); } catch (e) { return { ok: false, msg: 'no se pudo leer el texto: ' + ((e && e.message) || e) }; }
+      Object.keys(r.datos).forEach(c => { const i = $('dt_' + c); if (i) { i.value = r.datos[c]; i.classList.add('leido'); } });
+      toast(r.n ? '✓ Leído: ' + txtLeidos(r.datos) + (faltantes(r.datos).length ? ' · revise: ' + faltantes(r.datos).join(', ') : '') : 'No se pudo leer el texto de la tarja. Escríbalo a mano.', r.n ? 'ok' : 'warn');
+      return { ok: true };
+    }
+  });
+}
+function guardarDatosTarja() {
+  const datos = {};
+  ['variedad', 'calibre', 'embalaje', 'calidad', 'cajas', 'especie'].forEach(c => {
+    let v = $('dt_' + c).value.replace(/\s+/g, ' ').trim();
+    if (c === 'cajas' && v !== '') v = Number(v.replace(/\D/g, '')) || '';
+    if (c !== 'cajas' && c !== 'calibre' && c !== 'variedad' && c !== 'especie') v = v.toUpperCase();
+    datos[c] = v;
+  });
+  if (ubicarCambio({ pallet: S.mk.folio, soloDatos: true, datos: datos })) {
+    cerrarModales(); render(); toast('✓ Datos guardados para el pallet ' + S.mk.folio, 'ok');
+  }
+}
+function enlazarOCR() {
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-editdatos]');
+    if (a) { abrirDatosTarja(a.getAttribute('data-editdatos')); return; }
+    if (e.target.closest('[data-dtcam]')) { leerDatosConCamara(); return; }
+    if (e.target.closest('[data-dtguardar]')) guardarDatosTarja();
+  });
+  $('swOcr').checked = S.pref.ocr !== false;
+  $('swOcr').addEventListener('change', e => { S.pref.ocr = e.target.checked; guardarK('pref', S.pref); e.target.blur(); });
+}
 const Demo = (function () {
   const K = 'tarjas.demo5.servidor';
   const VARS = [['Manzana', 'Granny Smith'], ['Manzana', 'Gala'], ['Manzana', 'Fuji'], ['Manzana', 'Pink Lady'], ['Pera', 'Packham'], ['Pera', 'Abate Fetel']];
@@ -4283,12 +4567,13 @@ const Demo = (function () {
           if (!cc) { rech.push({ id: u.id, motivo: 'El comprador ya no existe.' }); return; }
         }
         if (u.quitar) { delete s.calle; delete s.cupo; }
-        else if (!u.soloDestino && !u.soloComprador) {
+        else if (!u.soloDestino && !u.soloComprador && !u.soloDatos) {
           const o = ocupadoPor(m, u.camara || s.camara, u.calle, u.cupo, u.pallet);
           if (o) { rech.push({ id: u.id, motivo: 'El cupo Calle ' + u.calle + ' · Cupo ' + u.cupo + ' ya está ocupado por ' + o + '.' }); return; }
           s.camara = u.camara || s.camara; s.calle = u.calle; s.cupo = u.cupo;
         }
         if (cc) { if (cc.id) { s.comprador = cc.nombre; s.compradorId = cc.id; } else { delete s.comprador; delete s.compradorId; } }
+        if (u.datos) CAMPOS.forEach(k => { if (u.datos[k] !== undefined) { if (u.datos[k] === '') delete s[k]; else s[k] = u.datos[k]; } });
         sincIngreso(s);
         ac.push(u.id);
       });
@@ -4365,6 +4650,7 @@ function iniciar() {
   enlazarCamara();
   enlazarPDF();
   enlazarInforme();
+  enlazarOCR();
   enlazarTablet();
   aplicarPistolaTodo();
   irA(modo() === 'sinconfig' ? 'conexion' : 'inicio');
