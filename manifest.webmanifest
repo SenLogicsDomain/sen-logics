@@ -1,6 +1,6 @@
 {
-  "name": "Sen Logics · Cámaras de Frío",
-  "short_name": "Sen Logics",
+  "name": "WorkIn by Sen Logics · Control de Cámaras de Frío",
+  "short_name": "WorkIn",
   "description": "Control de pallets en las cámaras de frío del packing: escaneo de tarjas, mapa de cámaras, compradores y pedidos.",
   "lang": "es-CL",
   "id": "./",

@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#c62828">
-<title>Sen Logics · Cámaras de Frío</title>
+<title>WorkIn by Sen Logics · Control de Cámaras de Frío</title>
 <style>
 /* =====================================================================
  *  TEMA: claro (rojo y blanco) y oscuro
@@ -47,6 +47,7 @@ svg{display:block}
 .logo{width:46px;height:46px;border-radius:50%;background:#fff;display:grid;place-items:center;flex:none;box-shadow:0 0 0 3px rgba(255,255,255,.3);overflow:hidden}
 .logo img{width:100%;height:100%;object-fit:contain;padding:4px}
 .marca b{font-size:20px;letter-spacing:.2px;display:block;line-height:1.1}
+.by{font-size:11px;font-weight:600;opacity:.75;letter-spacing:.3px;white-space:nowrap}
 .marca small{font-size:12px;opacity:.85;white-space:nowrap}
 .top-der{margin-left:auto;display:flex;align-items:center;gap:8px}
 .tpill{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;font-size:13px;font-weight:700;background:rgba(255,255,255,.16);color:#fff;border:0;white-space:nowrap}
@@ -477,6 +478,7 @@ body.pistola .kb-btn{display:grid}
 @media (max-width:760px){
   .marca b{font-size:17px;white-space:nowrap}
   .marca small,.tpill .txt{display:none}
+  .marca .by{display:block;font-size:10.5px;margin-top:1px}
   .tiles{grid-template-columns:repeat(2,1fr)}
   .ultimo .uval{font-size:26px}
   #scan{font-size:22px}
@@ -687,8 +689,8 @@ body.oscuro .dt-grid .campo-c input.leido{background:#173a1c}
 <header class="topbar">
   <button class="hamb" id="btnMenu" title="Menú" aria-label="Abrir menú"><i data-ico="menu"></i></button>
   <div class="marca" id="marca" title="Ir al inicio">
-    <div class="logo"><img data-logo alt="Sen Logics"></div>
-    <div><b>Sen Logics</b><small>Control de Cámaras de Frío</small></div>
+    <div class="logo"><img data-logo alt="WorkIn by Sen Logics"></div>
+    <div><b>WorkIn <span class="by">by Sen Logics</span></b><small>Control de Cámaras de Frío</small></div>
   </div>
   <div class="top-der">
     <span class="demo-tag" id="demoTag" hidden>DEMO</span>
@@ -703,7 +705,7 @@ body.oscuro .dt-grid .campo-c input.leido{background:#173a1c}
 <div class="velo-lat" id="veloLat"></div>
 <aside class="lateral" id="lateral" aria-label="Menú">
   <div class="lat-cab">
-    <div class="fila"><div class="logo"><img data-logo alt="Sen Logics"></div><div><b>Sen Logics</b><br><small>Cámaras de Frío</small></div></div>
+    <div class="fila"><div class="logo"><img data-logo alt="WorkIn by Sen Logics"></div><div><b>WorkIn <span class="by">by Sen Logics</span></b><br><small>Control de Cámaras de Frío</small></div></div>
     <button class="lat-op" id="latOp" title="Cambiar operador">
       <span class="av" id="latAv">?</span>
       <span><b id="latOpNom">Sin operador</b><small id="latEq">Equipo</small></span>
@@ -723,7 +725,7 @@ body.oscuro .dt-grid .campo-c input.leido{background:#173a1c}
   <!-- ================= Conectar esta tablet ================= -->
   <section class="vista" data-v="conexion">
     <div class="conexion">
-      <div class="con-logo"><img data-logo alt="Sen Logics"></div>
+      <div class="con-logo"><img data-logo alt="WorkIn by Sen Logics"></div>
       <h1>Conectar esta tablet</h1>
       <p>Abra en esta tablet el <b>enlace de configuración</b> que se genera en la planilla<br>(menú <b>📦 Tarjas → 📱 Conectar tablets</b>). Queda lista al instante.</p>
       <p class="sub">O ingrese los datos a mano:</p>
@@ -746,7 +748,7 @@ body.oscuro .dt-grid .campo-c input.leido{background:#173a1c}
     </div>
     <div class="banner-inst" id="bannerInst" hidden>
       <span class="ic"><i data-ico="descargar"></i></span>
-      <span class="tx"><b>Instale Sen Logics en esta tablet</b><small>Se abre como app, a pantalla completa y también sin wifi.</small></span>
+      <span class="tx"><b>Instale WorkIn en esta tablet</b><small>Se abre como app, a pantalla completa y también sin wifi.</small></span>
       <button class="btn pri" data-accion="instalar">Instalar</button>
     </div>
     <div class="kpis" id="kpis"></div>
@@ -975,7 +977,7 @@ body.oscuro .dt-grid .campo-c input.leido{background:#173a1c}
   <section class="vista" data-v="ayuda">
     <div class="cab-vista">
       <button class="volver" data-ir="inicio" title="Volver al inicio"><i data-ico="atras"></i></button>
-      <div><h1>Ayuda</h1><p>Cómo usar Sen Logics</p></div>
+      <div><h1>Ayuda</h1><p>Cómo usar WorkIn by Sen Logics</p></div>
     </div>
     <div class="ayuda">
       <ol>
@@ -2065,7 +2067,7 @@ function iniciarPWA() {
   });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.instalar = e; render(); });
-  window.addEventListener('appinstalled', () => { S.instalar = null; render(); toast('✓ Sen Logics quedó instalada en esta tablet.', 'ok'); });
+  window.addEventListener('appinstalled', () => { S.instalar = null; render(); toast('✓ WorkIn quedó instalada en esta tablet.', 'ok'); });
 }
 async function instalarApp() {
   if (!S.instalar) { toast('Use el menú de Chrome (⋮) → "Instalar app" o "Agregar a pantalla principal".', 'warn'); return; }
@@ -3752,7 +3754,7 @@ function armarPDF(lista, o) {
     doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'bold'); doc.setFontSize(17);
     doc.text(o.titulo, M + 20, 13.5);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor.apply(doc, GRIS);
-    doc.text('Sen Logics · Thomsen Chile S.A. · Control de Cámaras de Frío', M + 20, 19.5);
+    doc.text('WorkIn by Sen Logics · Thomsen Chile S.A. · Control de Cámaras de Frío', M + 20, 19.5);
     doc.setFontSize(9.5); doc.setTextColor(30, 30, 30);
     const der = ['N° ' + nOrden, 'Emitido ' + fFecha(t) + ' ' + fHora(t).slice(0, 5) + (S.operador ? ' por ' + S.operador : '')];
     doc.setFont('helvetica', 'bold'); doc.text(der[0], W - M, 12, { align: 'right' });
@@ -3845,7 +3847,7 @@ function armarPDF(lista, o) {
     doc.text(nOrden + ' · ' + o.titulo, M, H - 8);
     doc.text('Página ' + p + ' de ' + total, W - M, H - 8, { align: 'right' });
   }
-  doc.setProperties({ title: o.titulo + ' ' + nOrden, subject: 'Orden de retiro de pallets', creator: 'Sen Logics' });
+  doc.setProperties({ title: o.titulo + ' ' + nOrden, subject: 'Orden de retiro de pallets', creator: 'WorkIn by Sen Logics' });
   doc.__nombre = (o.alcance === 'todo' ? 'Inventario_' : 'Orden_retiro_') + fFecha(t).split('-').reverse().join('-') + '_' + fHora(t).slice(0, 5).replace(':', '') + '.pdf';
   return doc;
 }
@@ -4090,7 +4092,7 @@ function armarInforme(regs, anio, o) {
     try { doc.addImage(LOGO, 'JPEG', M, 7, 16, 16); } catch (e) { /* sin logo */ }
     doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.text(titulo, M + 20, 13.5);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor.apply(doc, GRIS);
-    doc.text('Sen Logics · Thomsen Chile S.A. · Control de Cámaras de Frío', M + 20, 19.5);
+    doc.text('WorkIn by Sen Logics · Thomsen Chile S.A. · Control de Cámaras de Frío', M + 20, 19.5);
     doc.setTextColor(30, 30, 30); doc.setFont('helvetica', 'bold'); doc.text('Año ' + anio, W - M, 12, { align: 'right' });
     doc.setFont('helvetica', 'normal');
     doc.text('Emitido ' + fFecha(t) + ' ' + fHora(t).slice(0, 5) + (S.operador ? ' por ' + S.operador : ''), W - M, 17.5, { align: 'right' });
@@ -4236,7 +4238,7 @@ function armarInforme(regs, anio, o) {
     doc.text(titulo, M, H - 8);
     doc.text('Página ' + p + ' de ' + total, W - M, H - 8, { align: 'right' });
   }
-  doc.setProperties({ title: titulo, subject: 'Informe anual de movimientos de pallets', creator: 'Sen Logics' });
+  doc.setProperties({ title: titulo, subject: 'Informe anual de movimientos de pallets', creator: 'WorkIn by Sen Logics' });
   doc.__nombre = 'Informe_anual_' + anio + (o.detalle ? '' : '_resumen') + '.pdf';
   return doc;
 }

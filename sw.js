@@ -1,5 +1,5 @@
 /*
- * Sen Logics · service worker
+ * WorkIn by Sen Logics · service worker
  * Permite abrir la app sin wifi. Los datos de la planilla NO pasan por aquí:
  * las llamadas a Apps Script (POST) van siempre directo a la red.
  *
